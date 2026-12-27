@@ -2,11 +2,15 @@
 
 [Web chat setup](../remote.md) · [中文接入](../remote.zh-CN.md) · [Security](../../SECURITY.md)
 
-This example uses an existing HTTPS virtual host, Nginx, Linux with systemd 249 or newer, and a system-wide Python 3.11+ installation. Keep the host and its TLS termination under your control. Only the receiver needs to be reachable by ChatGPT. Your vault and approval app run on your computer.
+This example uses an existing HTTPS virtual host, Nginx, Linux with systemd 249 or newer, and either the portable ZIP or a system-wide Python 3.11+ installation. Keep the host and its TLS termination under your control. Only the receiver needs to be reachable by ChatGPT. Your vault and approval app run on your computer.
 
 本手册用已配置 HTTPS 的 Linux 主机部署独立收件箱。服务器只接收 `receiver.json`，本机保留 `submit.ckkey`、收取凭据、档案密码和解密私钥。以下命令在服务器的 ChatKeeps 源码目录执行。先核对域名、端口和系统路径。
 
 ## 1. Install the receiver
+
+On a compatible Linux x64 host, the verified portable ZIP can supply the entire receiver. Keep every file in the extracted directory together under `/opt/chatkeeps/bin`, with the executable at `/opt/chatkeeps/bin/chatkeeps`. This layout replaces the Python installation step. Use the configuration and service commands below from the extracted directory.
+
+Ubuntu 22.04 及兼容的新版 x64 系统可直接使用 Linux 便携包。将解压后的整套文件放在 `/opt/chatkeeps/bin`，确保程序路径为 `/opt/chatkeeps/bin/chatkeeps`，再从安装接收端配置文件这一步继续。源码安装才需要单独准备 Python。
 
 Use the tagged source release. The account running the service must be able to execute Python outside any home directory. For the virtual environment below, `python3` must be version 3.11 or newer with venv support. Copy the paired `receiver.json` to a private staging folder on the server. Choose a fresh `/opt/chatkeeps` path for a first install.
 
@@ -14,6 +18,11 @@ Use the tagged source release. The account running the service must be able to e
 python3 --version
 sudo python3 -m venv /opt/chatkeeps
 sudo /opt/chatkeeps/bin/python -m pip install '.[mcp]'
+```
+
+Both installation methods use the same configuration. Run these commands from a directory containing `docs/deploy`.
+
+```sh
 sudo install -d -m 700 /etc/chatkeeps
 sudo install -m 600 "$HOME/receiver.json" /etc/chatkeeps/receiver.json
 sudo install -m 644 docs/deploy/chatkeeps-relay.socket /etc/systemd/system/

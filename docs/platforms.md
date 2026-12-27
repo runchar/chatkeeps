@@ -74,7 +74,7 @@ cd ChatKeeps-0.2.0-linux-x64
 ./chatkeeps start
 ```
 
-The Linux ZIP is built on a GitHub-hosted Ubuntu x64 runner. For older distributions, different CPU architectures or an incompatible glibc, use the source with platform-compatible dependencies. For a headless host, use `demo --check`, the CLI or the [dedicated receiver](deploy/README.md). Keep the browser review app on loopback on a trusted device.
+The Linux ZIP targets Ubuntu 22.04 x64 (glibc 2.35) and compatible newer systems. For older distributions, different CPU architectures or an incompatible glibc, use the source with platform-compatible dependencies. For a headless host, use `demo --check`, the CLI or the [dedicated receiver](deploy/README.md). Keep the browser review app on loopback on a trusted device.
 
 在 Linux 桌面使用解压后的程序即可。只有终端的服务器可以单独运行[远程 MCP 接收端](deploy/README.md)，审批与原文查询保留在个人电脑。
 
