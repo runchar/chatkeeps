@@ -1,0 +1,35 @@
+[Unit]
+Description=ChatKeeps proposal inbox
+Requires=chatkeeps-relay.socket
+After=network.target chatkeeps-relay.socket
+
+[Service]
+Type=exec
+DynamicUser=yes
+LoadCredential=receiver.json:/etc/chatkeeps/receiver.json
+StateDirectory=chatkeeps-relay
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/opt/chatkeeps/bin/chatkeeps relay serve --config %d/receiver.json --state /var/lib/chatkeeps-relay/queue --port 8787 --socket-activated --chatgpt-oauth
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectHome=yes
+ProtectSystem=strict
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+LockPersonality=yes
+LimitCORE=0
+MemoryHigh=112M
+MemoryMax=160M
+CPUQuota=35%
+TasksMax=32
+TimeoutStopSec=20s
+Restart=on-failure
+RestartSec=10s

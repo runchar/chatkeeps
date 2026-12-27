@@ -65,3 +65,6 @@ snapshots/
 wheelhouse/
 recovery-env/
 *.whl
+# Private relay state and setup folders
+.grants
+ChatKeeps-Setup-*/

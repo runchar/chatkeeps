@@ -1,0 +1,73 @@
+# Send new memories from a web chat
+
+[Home](../README.md) · [简体中文](remote.zh-CN.md) · [Deploy a receiver](deploy/README.md) · [Local MCP](sharing.md)
+
+Use ChatGPT to send a short summary to your own HTTPS inbox. Review it later in ChatKeeps on Windows, macOS or Linux. An assistant receives a queue receipt. Only you can approve the item and choose its recipients.
+
+| Goal | Path |
+| --- | --- |
+| Capture a new preference during a web chat | Ask a connected assistant to call `propose_memory` |
+| Keep complete web conversations, branches and attachments | Add official exports to your archive |
+| Keep new Codex and Claude Code sessions | Register their log directories and run a daily or manual sync |
+| Let another assistant use a preference | Approve it for a named [local MCP client](sharing.md) or export a scoped handoff |
+
+The remote server offers exactly one tool. Your full archive, unreviewed inbox and approval controls remain on your device. GitHub distributes the software. Your server receives the proposals.
+
+## Pair a device
+
+Choose an HTTPS endpoint on a host you control. Replace `example.org` with your hostname. The deployment files use the path `/chatkeeps/mcp`.
+
+1. Open **Start ChatKeeps** and save your new passphrase separately.
+2. Open **Assistants**, select **Connect ChatGPT** and enter the full address.
+3. Select **Create setup files**. The dialog shows a private directory next to your vault.
+
+| File | Where it belongs |
+| --- | --- |
+| `receiver.json` | Copy only this file to the server. It contains an endpoint, a public key, random ID and token hashes |
+| `submit.ckkey` | Keep this on your device. Use its single line in the sign-in form on your own domain |
+| `ChatKeeps.zip` | Optional private OAuth plugin for environments supporting plugin packages. Contains the endpoint, instructions and icon. Credentials are supplied separately |
+
+The vault stores the receiving private key and collection credential inside its encrypted catalog. Back up the vault after pairing. The same setup is available from the terminal. Pick one method per vault.
+
+```sh
+chatkeeps relay create --url https://example.org/chatkeeps/mcp --out ./private-setup
+chatkeeps relay plugin --chatgpt-oauth --out ./private-setup/ChatKeeps.zip
+chatkeeps relay status
+```
+
+Follow the [Linux deployment guide](deploy/README.md) to put the receiver behind HTTPS. TLS terminates at your proxy. The receiver sees a plaintext summary in memory while validating and encrypting it to your device's public key. The on-disk queue stores ciphertext. Use a trusted server and keep request bodies, headers and query strings out of logs.
+
+## Connect ChatGPT
+
+Follow [OpenAI's current setup guide](https://developers.openai.com/api/docs/guides/custom-mcp-server) in ChatGPT on the web. Open Plugins, use the plus button to add a custom MCP server and enter the full HTTPS endpoint. Choose OAuth with client ID metadata documents (CIMD). Confirm the browser is displaying **your own HTTPS domain**, enter the submission key there and authorize the connection. Keep your vault passphrase on your device.
+
+Availability and write permissions depend on [your account and workspace](https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt). Environments that accept a private plugin ZIP can install the generated package and connect it instead. Use one connection per assistant.
+
+In a new conversation select or mention ChatKeeps. A useful instruction is
+
+> @ChatKeeps When I state a new long-term preference or settle a decision in this conversation, propose one short summary for my review. Skip quotes, short-lived tasks, credentials and sensitive details.
+
+ChatGPT chooses when to call a tool. The platform may request confirmation before sending a proposal. Your local review controls what gets saved and shared. A new conversation needs access to the tool. Full transcript history and vendor-managed memory still depend on exports or other data the provider makes available.
+
+## Collect and review
+
+Test with a fictional preference and dismiss it after verifying the workflow. Choose **Collect proposals** in the app, run the first two commands for immediate review, or run the last command for daily collection.
+
+```sh
+chatkeeps relay collect
+chatkeeps review
+chatkeeps sync --daily
+```
+
+- Manual collection leaves the daily interval unchanged. A normal sync runs at most once per vault every 24 hours. The foreground daily process sleeps between runs. `sync --now` forces a complete sync.
+- Each paired sync uses one HTTPS request for an empty queue, plus one receipt request when it saves proposals. The queue holds 200 items, delivered in batches of 64. Collect again if `more` is true.
+- The owner commits the encrypted vault before acknowledging each batch. Retries deduplicate by wording and project. Declined items stay declined. Invalid entries stay on the server and count toward `invalid`. A receiver outage still allows local scanning and backup.
+- Choose **Only me**, one assistant, or **All linked assistants** when approving. The last choice includes future local links. The submission-only remote tool has no read operation.
+
+## Pause, recover and rotate
+
+In **Assistants → Connection settings**, pause or resume collection on this device. The CLI equivalents are `chatkeeps relay pause` and `chatkeeps relay resume`. A restored vault starts paused. Confirm the endpoint and the latest recovery point before resuming on one active device.
+
+Run `chatkeeps relay rotate --out ./new-keys` to issue two fresh credentials. Replace the server's `receiver.json` and restart the receiver. Reconnect with the new submission key. The updated configuration invalidates existing OAuth sessions and both old keys while preserving the recipient key for queued items. To close the service, disable the socket, stop the worker and remove its HTTPS routes.
+
+Direct clients with secure Bearer authentication can use the same MCP URL and the submission key. The command `chatkeeps relay plugin --out ./ChatKeeps.zip` produces a Bearer-authenticated plugin for compatible hosts. Each installation serves one owner. Use separate hostnames, keys and state directories for independent owners.
