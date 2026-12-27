@@ -1,0 +1,8 @@
+[
+  "Spell out units in figure captions.",
+  {
+    "text": "保留每次野外调查的天气记录。",
+    "kind": "decision",
+    "project": "海岸地图集"
+  }
+]
