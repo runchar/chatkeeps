@@ -83,6 +83,7 @@ async def start(client, params):
     assert reply.status_code == 200
     assert "HttpOnly" in reply.headers["Set-Cookie"] and "Secure" in reply.headers["Set-Cookie"]
     assert "frame-ancestors 'none'" in reply.headers["Content-Security-Policy"]
+    assert reply.headers["Referrer-Policy"] == "strict-origin"
     assert "code_challenge" not in reply.text and "ticket" not in reply.text
     return re.search(r'name="csrf" value="([A-Za-z0-9_-]+)"', reply.text)[1]
 

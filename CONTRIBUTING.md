@@ -21,11 +21,12 @@ python -m build
 
 Python 3.11 is the compatibility floor. The suite uses temporary vaults, native stdio and Streamable HTTP MCP sessions, a loopback SFTP server and a simulated ChatGPT client document. The rsync tests substitute a temporary storage directory for the server. CI restores the same fictional backups across all three operating systems. Run `python scripts/portable.py` in a clean checkout to build and exercise a standalone distribution for the current platform. A separate test uses the installed rsync executable, when available, to check its directory layout.
 
-For the browser smoke test install a local copy of Chrome, Node.js and `playwright-core`. The script uses a fresh browser profile, a fictional demo and an isolated private test vault. It covers English and Chinese UI, small screens, importing, approvals, withdrawal and locking. It fails on external page requests.
+For the browser smoke test install a local copy of Chrome, Node.js and `playwright-core`. The script uses a fresh browser profile, a fictional demo and an isolated private test vault. It covers English and Chinese UI, small screens, importing, approvals, withdrawal and locking. It fails on external page requests. The OAuth check also needs openssl. It uses an ephemeral loopback certificate and intercepts the callback locally before any redirect to ChatGPT.
 
 ```sh
 npm install --no-save --no-package-lock --ignore-scripts playwright-core
 node tests/browser.cjs
+python tests/browser_oauth.py
 ```
 
 To refresh the two README screenshots from fictional inputs, use `node tests/browser.cjs docs/images`. Review the images and every staged path before committing.

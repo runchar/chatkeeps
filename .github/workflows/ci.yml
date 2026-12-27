@@ -40,6 +40,13 @@ jobs:
           ruff format --check src tests examples scripts
       - name: Run tests in temporary vaults
         run: python -m pytest --tb=short
+      - name: Review, pair and authorize through Chrome with fictional data
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.14'
+        run: |
+          npm install --ignore-scripts --no-save --no-package-lock --prefix "$RUNNER_TEMP/chatkeeps-js" playwright-core@1.66.1
+          export NODE_PATH="$RUNNER_TEMP/chatkeeps-js/node_modules"
+          node tests/browser.cjs
+          python tests/browser_oauth.py
       - name: Exercise a complete offline recovery
         run: chatkeeps demo --check
       - name: Build the source distribution and wheel

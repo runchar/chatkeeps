@@ -220,7 +220,11 @@ class ChatGPT:
             return invalid()
         ticket = target.removeprefix(prefix)
         csrf = self.flows[fingerprint(ticket)][1]
-        response = HTMLResponse(consent_form(self.base, csrf), headers=SECURITY)
+        # A browser sends Origin: null for a form under no-referrer. Preserve
+        # the HTTPS origin for the CSRF check without exposing query parameters.
+        response = HTMLResponse(
+            consent_form(self.base, csrf), headers=SECURITY | {"Referrer-Policy": "strict-origin"}
+        )
         response.set_cookie(
             COOKIE, ticket, max_age=300, httponly=True, secure=True, samesite="lax", path="/"
         )
