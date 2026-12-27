@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "chatkeeps"
-version = "0.1.0"
+version = "0.2.0"
 description = "Keep your AI conversations in a private archive. Share only memories you approve."
 readme = "README.md"
 requires-python = ">=3.11"
@@ -16,6 +16,7 @@ dependencies = [
   "PyNaCl>=1.6,<2",
   "ijson>=3.3,<4",
   "filelock>=3.18,<4",
+  "pywin32>=311; sys_platform == 'win32'",
   "backports.zstd>=1,<2; python_version < '3.14'",
 ]
 
@@ -26,6 +27,8 @@ Documentation = "https://github.com/runchar/chatkeeps/tree/main/docs"
 Changelog = "https://github.com/runchar/chatkeeps/releases"
 
 [project.optional-dependencies]
+sftp = ["asyncssh>=2.22,<3"]
+portable = ["pyinstaller>=6.16,<7"]
 mcp = ["mcp>=1.26,<2"]
 dev = ["pytest>=8.3,<10", "ruff>=0.12,<1", "build>=1.2", "hatchling>=1.27,<2"]
 

@@ -24,6 +24,7 @@ from .common import (
     separate,
     uid,
 )
+from .platforms import linked, protect_new
 from .vault import MAX_SOURCE, Vault, visible
 
 KINDS = ("preference", "fact", "decision", "other")
@@ -269,7 +270,7 @@ def ingest(
 def import_path(v: Vault, path: Path, **kwargs) -> dict:
     path = path.expanduser().absolute()
     separate(path, v.root)
-    if not path.is_file() or path.is_symlink():
+    if not path.is_file() or linked(path):
         raise KeepsError("Select a regular export file.")
     before = path.stat()
     if before.st_size > MAX_SOURCE:
@@ -513,11 +514,12 @@ def export_owner(v: Vault, destination: Path, *, originals=True):
     """Extract originals without interpreting their paths. Also write portable, readable JSONL."""
     destination = destination.expanduser().absolute()
     separate(destination, v.root)
-    if destination.exists() or destination.is_symlink():
+    if destination.exists() or linked(destination):
         raise KeepsError("Choose a new output folder.")
     private_dir(destination.parent)
     temp = Path(tempfile.mkdtemp(prefix=".ck-export-", dir=destination.parent))
     try:
+        protect_new(temp)
         with (temp / "conversations.jsonl").open("xb") as stream:
             for row in v.state["threads"].values():
                 doc = {

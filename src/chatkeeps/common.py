@@ -12,6 +12,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from .platforms import linked, protect_new
+
 
 class KeepsError(Exception):
     """Safe, actionable diagnostic for the owner. Never interpolate chat text here."""
@@ -49,25 +51,31 @@ def name(value: str, label: str = "label") -> str:
 
 def private_dir(path: Path, *, new: bool = False) -> Path:
     path = path.expanduser().absolute()
-    if path.is_symlink() or (path.exists() and not path.is_dir()):
+    if linked(path) or (path.exists() and not path.is_dir()):
         raise KeepsError("Choose a directory, not a file or link.")
     if new and path.exists():
         raise KeepsError("Choose a new directory. Existing folders are preserved.")
-    path.mkdir(mode=0o700, parents=True, exist_ok=not new)
+    if new or not path.exists():
+        path.mkdir(mode=0o700, parents=True, exist_ok=False)
+        protect_new(path)
     return path.resolve()
 
 
 def atomic(path: Path, data: bytes, *, exclusive: bool = False) -> None:
     """Publish in the same directory; never follow a final symlink or truncate on failure."""
-    if path.is_symlink():
+    if linked(path):
         raise KeepsError("Refusing to write to a linked file.")
     fd, tmp = tempfile.mkstemp(prefix=".ck-", dir=path.parent)
     try:
         with os.fdopen(fd, "wb") as out:
+            protect_new(Path(tmp))
             out.write(data)
             out.flush()
             os.fsync(out.fileno())
-        if exclusive:
+        if exclusive and os.name == "nt":
+            # Windows rename is an atomic, no-clobber same-volume move.
+            os.rename(tmp, path)
+        elif exclusive:
             os.link(tmp, path)
         else:
             os.replace(tmp, path)
@@ -87,7 +95,7 @@ def output_file(path: Path, data: bytes) -> None:
 
 
 def checked_bytes(path: Path, maximum: int) -> bytes:
-    if path.is_symlink() or not path.is_file() or path.stat().st_size > maximum:
+    if linked(path) or not path.is_file() or path.stat().st_size > maximum:
         raise KeepsError("A required file is missing, linked or larger than the format allows.")
     with path.open("rb") as src:
         data = src.read(maximum + 1)

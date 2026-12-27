@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import secrets
 from pathlib import Path
@@ -24,6 +23,7 @@ from .common import (
     separate,
     uid,
 )
+from .platforms import check_private, linked
 from .vault import HEAD, Vault, b64, read_head, un64
 
 CLIENT_FORMAT = "chatkeeps-client/1"
@@ -66,8 +66,7 @@ def revoke(v: Vault, label: str):
 
 def capability(path: Path) -> dict:
     try:
-        if path.stat().st_mode & 0o077 and os.name == "posix":
-            raise KeepsError("Restrict the .ckclient file to its owner (chmod 600).")
+        check_private(path)
         data = json.loads(checked_bytes(path, 8192))
         if data["format"] != CLIENT_FORMAT or not re.fullmatch("[a-f0-9]{24}", data["id"]):
             raise KeepsError("Choose a ChatKeeps client file.")
@@ -101,7 +100,7 @@ def submit(client: dict, text: str, kind="preference", project="") -> str:
     shared_rows(client)
     item = library.fields(text, kind, project)
     root = Path(client["root"]) / "inbox"
-    if root.is_symlink() or not root.is_dir() or sum(1 for _ in root.iterdir()) >= 256:
+    if linked(root) or not root.is_dir() or sum(1 for _ in root.iterdir()) >= 256:
         raise KeepsError("The owner's queue needs attention.")
     identifier = uid()
     packet = SecretBox(un64(client["key"])).encrypt(encode({"id": identifier, **item}))
@@ -119,7 +118,7 @@ def collect(v: Vault) -> dict:
     folder = v.root / "inbox"
     if not folder.exists():
         return {"queued": 0, "invalid": 0}
-    if folder.is_symlink():
+    if linked(folder):
         raise KeepsError("Invalid inbox path.")
     with v.session(write=True):
         opener = SealedBox(PrivateKey(un64(v.state["proposal_key"])))

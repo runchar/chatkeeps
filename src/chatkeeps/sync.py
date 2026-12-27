@@ -11,6 +11,7 @@ from filelock import FileLock, Timeout
 
 from . import adapters, backup, library, sharing
 from .common import KeepsError, atomic, checked_bytes, digest, encode, name, separate, uid
+from .platforms import linked
 from .vault import Vault
 
 DAY = 86400
@@ -20,7 +21,7 @@ def add_source(v: Vault, path: Path, provider: str, account: str) -> str:
     if provider not in adapters.PROVIDERS:
         raise KeepsError("Unsupported source.")
     path = path.expanduser().absolute()
-    if path.is_symlink() or not (path.is_dir() or path.is_file()):
+    if linked(path) or not (path.is_dir() or path.is_file()):
         raise KeepsError("Choose a specific export folder, file or session directory.")
     path = path.resolve()
     separate(path, v.root)
@@ -56,7 +57,7 @@ def listing(v: Vault):
 
 
 def files(path: Path, provider: str):
-    if not path.exists() or path.is_symlink() or path != path.resolve():
+    if not path.exists() or linked(path) or path != path.resolve():
         raise KeepsError("Source missing or moved.")
     if path.is_file():
         yield path
@@ -73,7 +74,7 @@ def files(path: Path, provider: str):
                 for x in dirs
                 if not x.startswith(".")
                 and x not in ("tool-results", "node_modules")
-                and not (Path(base) / x).is_symlink()
+                and not linked(Path(base) / x)
             ]
             for entry in sorted(entries):
                 if entry.lower().endswith((".jsonl", ".jsonl.zst")) and not entry.startswith("."):
@@ -120,12 +121,7 @@ def scan(v: Vault, *, classifier=None) -> dict:
                         raise KeepsError("Source registration changed.")
                     if src["seen"].get(key) == stamp:
                         continue
-                    if (
-                        f.is_symlink()
-                        or f.resolve() != f
-                        or not f.is_file()
-                        or stamp != fingerprint(f)
-                    ):
+                    if linked(f) or f.resolve() != f or not f.is_file() or stamp != fingerprint(f):
                         raise KeepsError("Source changed during scanning.")
                     reports.append(
                         library.import_path(
@@ -158,7 +154,7 @@ def scan(v: Vault, *, classifier=None) -> dict:
         sid = src["id"]
         try:
             for f in files(Path(src["path"]), src["provider"]):
-                if f.is_symlink() or not f.is_file() or f.resolve() != f:
+                if linked(f) or not f.is_file() or f.resolve() != f:
                     continue
                 result["scanned"] += 1
                 key = digest(str(f).encode("utf8", "surrogateescape"))
@@ -198,7 +194,7 @@ def sync(v: Vault, target: str | None, *, force=False, clock=None, classifier=No
     tick = int(time.time()) if clock is None else int(clock)
     gate = v.root / ".schedule.json"
     lock = v.root / ".sync.lock"
-    if lock.is_symlink():
+    if linked(lock):
         raise KeepsError("Invalid lock path.")
     try:
         with FileLock(str(lock), timeout=0, mode=0o600):

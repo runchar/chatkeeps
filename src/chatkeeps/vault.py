@@ -36,6 +36,7 @@ from .common import (
     private_dir,
     uid,
 )
+from .platforms import linked
 
 FORMAT = "chatkeeps/1"
 BLOCK = 4 * 1024 * 1024
@@ -85,7 +86,7 @@ def decrypt_limited(raw: bytes, limit: int) -> bytes:
 def object_path(root: Path, ref: str) -> Path:
     clean_id(ref)
     path = root / "objects" / ref[:2] / ref
-    if path.is_symlink() or path.parent.is_symlink() or (root / "objects").is_symlink():
+    if linked(path) or linked(path.parent) or linked(root / "objects"):
         raise KeepsError("Linked object path.")
     return path
 
@@ -149,7 +150,7 @@ class Vault:
     @classmethod
     def unlock(cls, root: Path, passphrase: bytes, *, snapshot: Path | None = None) -> Vault:
         root = root.expanduser()
-        if root.is_symlink():
+        if linked(root):
             raise KeepsError("Choose the actual vault folder.")
         root = root.resolve()
         head = read_head(snapshot or root / HEAD)
@@ -176,7 +177,7 @@ class Vault:
             if self._writing:
                 raise KeepsError("Nested transaction.")
             lock = self.root / ".lock"
-            if lock.is_symlink():
+            if linked(lock):
                 raise KeepsError("Invalid lock path.")
             try:
                 with FileLock(str(lock), timeout=20, mode=0o600):

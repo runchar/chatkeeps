@@ -27,6 +27,7 @@ from .common import (
     separate,
     uid,
 )
+from .platforms import linked, protect_new
 from .sharing import revoke
 from .vault import BLOCK, HEAD, MAX_HEAD, Vault, b64, object_path
 
@@ -83,7 +84,7 @@ def run_rsync(source: str, target: str, check: bool = False) -> None:
 
 def copy_block(src: Path, dst: Path, checksum: str, *, verify_existing=False) -> int:
     if dst.exists():
-        if dst.is_symlink() or not dst.is_file() or dst.stat().st_size != src.stat().st_size:
+        if linked(dst) or not dst.is_file() or dst.stat().st_size != src.stat().st_size:
             raise KeepsError(
                 "A backup object conflicts with this vault. Preserve both copies for inspection."
             )
@@ -129,7 +130,7 @@ def backup(v: Vault, target: str, *, check=False) -> dict:
                     "snapshot": snapshot,
                     "location": location,
                 }
-            if (v.root / "objects").is_symlink():
+            if linked(v.root / "objects"):
                 raise KeepsError("Invalid object directory.")
             # Only transmit checked, referenced objects. Never recurse over the user's source tree.
             with tempfile.TemporaryDirectory(dir=v.root, prefix=".send-") as tmp:
@@ -141,7 +142,9 @@ def backup(v: Vault, target: str, *, check=False) -> dict:
                         raise KeepsError("Missing local object.")
                     dst = object_path(working, ref)
                     dst.parent.mkdir(mode=0o700, exist_ok=True)
-                    os.link(src, dst, follow_symlinks=False)
+                    os.link(src, dst) if os.name == "nt" else os.link(
+                        src, dst, follow_symlinks=False
+                    )
                 snapdir = private_dir(working / "snapshots")
                 atomic(snapdir / snapshot, raw)
                 run_rsync(str(objects), location + "/", check)
@@ -183,10 +186,10 @@ def backup(v: Vault, target: str, *, check=False) -> dict:
 
 def snapshots(source: Path) -> list[Path]:
     directory = source / "snapshots"
-    if directory.is_symlink() or not directory.is_dir():
+    if linked(directory) or not directory.is_dir():
         raise KeepsError("Select the backup subfolder containing objects and snapshots.")
     rows = sorted(
-        (p for p in directory.iterdir() if SNAPSHOT.fullmatch(p.name) and not p.is_symlink()),
+        (p for p in directory.iterdir() if SNAPSHOT.fullmatch(p.name) and not linked(p)),
         reverse=True,
     )
     if not rows:
@@ -198,7 +201,7 @@ def restore(source: Path, root: Path, passphrase: bytes, *, snapshot: str | None
     source = source.expanduser().resolve()
     root = root.expanduser().absolute()
     separate(root, source)
-    if root.exists() or root.is_symlink():
+    if root.exists() or linked(root):
         raise KeepsError("Use a new vault folder for restoration.")
     choices = snapshots(source)
     if snapshot:
@@ -219,6 +222,7 @@ def restore(source: Path, root: Path, passphrase: bytes, *, snapshot: str | None
     private_dir(root.parent)
     temp = Path(tempfile.mkdtemp(dir=root.parent, prefix=".restore-"))
     try:
+        protect_new(temp)
         private_dir(temp / "objects")
         private_dir(temp / "inbox")
         for ref in v.state["blocks"].values():

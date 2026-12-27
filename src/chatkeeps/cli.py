@@ -15,6 +15,7 @@ from pathlib import Path
 
 from . import adapters, backup, demo, extract, library, sharing, sync
 from .common import KeepsError, checked_bytes, output_file, separate
+from .platforms import check_private, client_args, default_vault
 from .vault import Vault
 
 
@@ -27,8 +28,7 @@ def secret(args, *, new=False):
     if args.password_file:
         path = args.password_file.expanduser()
         separate(path, args.vault)
-        if os.name == "posix" and path.stat().st_mode & 0o077:
-            raise KeepsError("Restrict the password file to its owner (chmod 600).")
+        check_private(path)
         value = checked_bytes(path, 1026).rstrip(b"\r\n")
         if b"\n" in value or b"\r" in value or not 12 <= len(value) <= 1024:
             raise KeepsError("Use one passphrase of 12 to 1024 bytes.")
@@ -49,7 +49,7 @@ def parser():
     p.add_argument(
         "--vault",
         type=Path,
-        default=Path(os.environ.get("CHATKEEPS_HOME", "~/.local/share/chatkeeps")),
+        default=default_vault(),
         help="Vault folder (or CHATKEEPS_HOME)",
     )
     p.add_argument(
@@ -89,6 +89,9 @@ def parser():
     init.add_argument(
         "--generate-key", type=Path, help="Create a new random password file. Store it separately."
     )
+    ui(cmd("start", "Create a vault on first use and open the local review app"))
+    stdio = cmd("mcp", "Run the local MCP server for an issued client file")
+    stdio.add_argument("--client", type=Path, required=True)
     ui(cmd("open", "Open the owner-only review app on loopback"))
     imp = cmd("import", "Import one or more official exports, session files or generic transcripts")
     imp.add_argument("files", type=Path, nargs="+")
@@ -189,13 +192,14 @@ def parser():
 
 
 def mcp_config(path: Path):
-    path = path.expanduser().resolve()
+    path = path.expanduser().absolute()
     sharing.capability(path)
+    path = path.resolve()
     return {
         "mcpServers": {
             "chatkeeps": {
                 "command": sys.executable,
-                "args": ["-I", "-m", "chatkeeps.mcp_server", "--client", str(path)],
+                "args": client_args(path, frozen=bool(getattr(sys, "frozen", False))),
             }
         }
     }
@@ -218,6 +222,21 @@ def classifier(args):
 def run(args):
     action = args.action
     args.vault = args.vault.expanduser().absolute()
+    if action == "mcp":
+        from .mcp_server import server
+
+        return server(args.client.expanduser()).run(transport="stdio")
+    if action == "start":
+        from .webapp import serve
+
+        create = not args.vault.exists()
+        if create:
+            print(
+                "Create a private vault. Save the new passphrase separately for recovery.",
+                file=sys.stderr,
+            )
+        open_vault = Vault.create if create else Vault.unlock
+        return serve(open_vault(args.vault, secret(args, new=create)), args)
     if action == "demo":
         if args.check:
             return demo.rehearse()
@@ -359,7 +378,13 @@ def run(args):
 
 
 def main():
-    args = parser().parse_args()
+    if os.name == "nt":
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            if hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8")
+    args = parser().parse_args(
+        ["start"] if len(sys.argv) == 1 and getattr(sys, "frozen", False) else None
+    )
     try:
         result = run(args)
         emit(result)
