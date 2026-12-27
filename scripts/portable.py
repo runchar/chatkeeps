@@ -8,9 +8,11 @@ import json
 import os
 import platform
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.request
 import zipfile
 from importlib.metadata import distribution, version
@@ -176,13 +178,83 @@ def smoke():
 
             params = StdioServerParameters(**cfg)
             async with (
-                stdio_client(params) as (reader, writer),
+                stdio_client(params, errlog=errlog) as (reader, writer),
                 ClientSession(reader, writer) as session,
             ):
                 await session.initialize()
                 assert len((await session.list_tools()).tools) == 4
 
-        asyncio.run(asyncio.wait_for(stdio(), timeout=60))
+        with tempfile.TemporaryFile() as errlog:
+            asyncio.run(asyncio.wait_for(stdio(), timeout=60))
+            errlog.seek(0)
+            assert b"Traceback" not in errlog.read()
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        url = f"http://127.0.0.1:{port}/chatkeeps/mcp"
+        cfg = call("relay", "create", "--url", url, "--out", str(path / "receiver"))
+        server_env = {k: v for k, v in env.items() if not k.startswith("CHATKEEPS_")}
+        with subprocess.Popen(
+            [
+                executable,
+                "relay",
+                "serve",
+                "--config",
+                cfg["server_configuration"],
+                "--port",
+                str(port),
+                "--state",
+                str(path / "receiver-state"),
+            ],
+            cwd=path,
+            env=server_env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        ) as process:
+            try:
+                for _ in range(300):
+                    if process.poll() is not None:
+                        raise RuntimeError(process.stderr.read().decode("utf-8", "replace")[-1000:])
+                    try:
+                        with socket.create_connection(("127.0.0.1", port), timeout=0.2):
+                            break
+                    except OSError:
+                        time.sleep(0.1)
+                else:
+                    raise RuntimeError("Receiver did not start.")
+                import httpx
+                from mcp import ClientSession
+                from mcp.client.streamable_http import streamable_http_client
+
+                async def deliver():
+                    key = Path(cfg["private_client_key"]).read_text().strip()
+                    async with (
+                        httpx.AsyncClient(
+                            headers={"Authorization": "Bearer " + key}, trust_env=False
+                        ) as http,
+                        streamable_http_client(url, http_client=http) as (reader, writer, _),
+                        ClientSession(reader, writer) as session,
+                    ):
+                        await session.initialize()
+                        assert [t.name for t in (await session.list_tools()).tools] == [
+                            "propose_memory"
+                        ]
+                        response = await session.call_tool(
+                            "propose_memory", {"text": "Prefers plant labels in green."}
+                        )
+                        assert (
+                            response.structuredContent["queued"]
+                            and not response.structuredContent["published"]
+                        )
+
+                asyncio.run(asyncio.wait_for(deliver(), timeout=45))
+                assert call("relay", "collect")["queued"] == 1
+                assert call("relay", "collect")["queued"] == 0
+                assert call("status")["pending"] == 3
+            finally:
+                if process.poll() is None:
+                    process.terminate()
+                    process.wait(timeout=10)
         with subprocess.Popen(
             [executable, "start", "--no-open"],
             cwd=path,
@@ -214,7 +286,7 @@ def smoke():
             finally:
                 if proc.poll() is None:
                     proc.terminate()
-        print("PASS binary, vault, UI assets, lock, Unicode, restore, stdio MCP")
+        print("PASS binary, vault, UI assets, lock, Unicode, restore, stdio and remote MCP")
 
 
 def pack():

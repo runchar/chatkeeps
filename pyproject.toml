@@ -15,6 +15,7 @@ keywords = ["privacy", "chatgpt", "claude", "codex", "mcp", "personal-archive"]
 dependencies = [
   "PyNaCl>=1.6,<2",
   "ijson>=3.3,<4",
+  "certifi>=2025.1.31",
   "filelock>=3.18,<4",
   "pywin32>=311; sys_platform == 'win32'",
   "backports.zstd>=1,<2; python_version < '3.14'",
@@ -29,7 +30,7 @@ Changelog = "https://github.com/runchar/chatkeeps/releases"
 [project.optional-dependencies]
 sftp = ["asyncssh>=2.22,<3"]
 portable = ["pyinstaller>=6.16,<7"]
-mcp = ["mcp>=1.26,<2"]
+mcp = ["mcp>=1.30,<2", "uvicorn>=0.34,<1"]
 dev = ["pytest>=8.3,<10", "ruff>=0.12,<1", "build>=1.2", "hatchling>=1.27,<2"]
 
 [project.scripts]

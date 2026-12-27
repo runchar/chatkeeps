@@ -604,6 +604,29 @@ function paging(node, load, total, count, limit) {
 function onPhone() {
   return matchMedia("(max-width:735px)").matches;
 }
+function collectButton() {
+  if (!info.relay) return null;
+  return button(
+    t("Collect proposals", "收取候选"),
+    async () => {
+      const result = await api("collect");
+      page = "review";
+      status = "pending";
+      query = "";
+      selected = "";
+      pageOffset = 0;
+      await render();
+      toast(
+        format(result.queued) + t(" new. ", " 条新候选。") +
+          format(result.duplicates) + t(" duplicates.", " 条重复。") +
+          (result.invalid ? t(" Check the receiver.", " 请检查接收端。") : "") +
+          (result.more ? t(" Collect again for the next batch.", " 再收取一次可取回下一批。") : ""),
+      );
+    },
+    "btn",
+    "inbox",
+  );
+}
 async function reviewPage() {
   const workspace = div("workspace"),
     tabs = div("tabs");
@@ -633,6 +656,7 @@ async function reviewPage() {
     header(
       t("Memories", "记忆"),
       subtitle,
+      collectButton(),
       button(t("Add memory", "新建记忆"), addMemory, "btn", "plus"),
       button(t("Import", "导入对话"), importFiles, "btn primary", "add"),
     ),
@@ -1066,6 +1090,15 @@ function clientsPage() {
           )
         : null,
       panel(stack(title(2, t("Linked clients", "已授权客户端")), links)),
+      panel(
+        stack(
+          div("split", title(2, t("Remote MCP inbox", "远程 MCP 收件箱")), collectButton()),
+          info.relay
+            ? sub(info.relay + t(" can send proposals. Collect them here or during daily sync. Review and choose recipients on this device.", " 可以提交候选。点此收取，或等每日同步时自动收取。在这台设备上审核并选择共享对象。"))
+            : sub(t("Submit short summaries from a web assistant for local review. Pair your HTTPS service using the steps in docs/remote.md.", "让网页助手把简短的记忆摘要送来本机审核。按 docs/remote.zh-CN.md 完成 HTTPS 服务配对。")),
+          info.relay ? null : el("pre", "mono", "chatkeeps relay --help"),
+        ),
+      ),
       panel(
         stack(
           title(2, t("Connect an MCP client", "接入 MCP 客户端")),

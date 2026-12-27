@@ -16,6 +16,7 @@ from pathlib import Path
 
 from .adapters import context
 from .common import KeepsError
+from .platforms import prompt_stream
 
 # Keep quoted examples, links, identifiers, payments, health and temporary instructions out of suggestions.
 RISK = re.compile(
@@ -227,10 +228,8 @@ class LocalClassifier:
     def __init__(self, model: Path, binary: str = "llama-completion", budget: float = 45):
         self.binary = shutil.which(binary)
         self.model = model.resolve()
-        if os.name != "posix" or not self.binary or not self.model.is_file():
-            raise KeepsError(
-                "The optional classifier needs a local GGUF and llama-completion on macOS or Linux."
-            )
+        if not self.binary or not self.model.is_file():
+            raise KeepsError("The optional classifier needs a local GGUF and llama-completion.")
         self.remaining = budget
         self.calls = 0
         self.failures = 0
@@ -261,8 +260,6 @@ class LocalClassifier:
             "--no-display-prompt",
             "--no-conversation",
             "--no-escape",
-            "-f",
-            "/dev/stdin",
             "--temp",
             "0",
             "--seed",
@@ -273,21 +270,28 @@ class LocalClassifier:
         start = time.monotonic()
         self.calls += 1
         try:
-            reply = subprocess.run(
-                args,
-                cwd=self.model.parent,
-                env={
-                    "HOME": str(Path.home()),
-                    "PATH": os.defpath,
-                    "LLAMA_ARG_OFFLINE": "1",
-                    "LANG": "en_US.UTF-8",
-                },
-                input=prompt.encode(),
-                stdout=subprocess.PIPE,
-                stderr=subprocess.DEVNULL,
-                timeout=min(self.remaining, 20),
-                check=True,
-            )
+            env = {
+                "HOME": str(Path.home()),
+                "PATH": os.defpath,
+                "LLAMA_ARG_OFFLINE": "1",
+                "LANG": "en_US.UTF-8",
+            }
+            if os.name == "nt":
+                for key in ("SystemRoot", "TEMP", "TMP", "USERPROFILE"):
+                    if key in os.environ:
+                        env[key] = os.environ[key]
+            with prompt_stream(prompt.encode()) as (path, stdin):
+                reply = subprocess.run(
+                    [*args, "-f", path],
+                    cwd=self.model.parent,
+                    env=env,
+                    input=stdin,
+                    stdin=subprocess.DEVNULL if stdin is None else None,
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.DEVNULL,
+                    timeout=min(self.remaining, 20),
+                    check=True,
+                )
             label = reply.stdout.decode("utf-8", "ignore").replace("[end of text]", "").strip()
             if label in ("A", "B", "C", "X"):
                 return label

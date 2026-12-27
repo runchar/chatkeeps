@@ -13,7 +13,7 @@ import time
 from importlib.metadata import version
 from pathlib import Path
 
-from . import adapters, backup, demo, extract, library, sharing, sync
+from . import adapters, backup, demo, extract, library, relay, sharing, sync
 from .common import KeepsError, checked_bytes, output_file, separate
 from .platforms import check_private, client_args, default_vault
 from .vault import Vault
@@ -190,6 +190,29 @@ def parser():
     restored = cmd("restore", "Restore and verify a local backup in a new vault")
     restored.add_argument("source", type=Path)
     restored.add_argument("--snapshot", help="Exact filename from 'snapshots'")
+    remote = cmd("relay", "Connect a remote MCP inbox for review-only suggestions")
+    operations = remote.add_subparsers(dest="operation", required=True)
+    create = operations.add_parser("create", help="Pair this vault with your HTTPS endpoint")
+    create.add_argument("--url", required=True, help="Example: https://example.org/chatkeeps/mcp")
+    create.add_argument("--label", default="ChatGPT")
+    create.add_argument("--out", type=Path, required=True, help="A new private directory")
+    for label, help_text in [
+        ("status", "Show delivery status and endpoint"),
+        ("collect", "Fetch encrypted proposals now and acknowledge saved items"),
+        ("pause", "Pause collection on this device"),
+        ("resume", "Resume collection on this device"),
+    ]:
+        operations.add_parser(label, help=help_text)
+    operations.add_parser("rotate", help="Replace both access keys for this inbox").add_argument(
+        "--out", required=True, type=Path, help="A new private directory"
+    )
+    operations.add_parser(
+        "plugin", help="Build a private plugin ZIP for your endpoint"
+    ).add_argument("--out", required=True, type=Path)
+    serve = operations.add_parser("serve", help="Run the vault-free loopback receiver behind HTTPS")
+    serve.add_argument("--config", type=Path, required=True, help="Path to receiver.json")
+    serve.add_argument("--state", type=Path, required=True, help="Encrypted spool directory")
+    serve.add_argument("--port", type=int, default=8787)
     return p
 
 
@@ -224,10 +247,28 @@ def classifier(args):
 def run(args):
     action = args.action
     args.vault = args.vault.expanduser().absolute()
+    if action == "relay" and args.operation == "serve":
+        from .relay_server import serve as serve_relay
+
+        return serve_relay(args.config, args.state, args.port)
     if action == "mcp":
         from .mcp_server import server
 
-        return server(args.client.expanduser()).run(transport="stdio")
+        app = server(args.client.expanduser())
+        if not getattr(sys, "frozen", False):
+            return app.run(transport="stdio")
+        # The MCP SDK owns its UTF-8 wrappers. Keep the bootloader's streams
+        # valid for its final flush even after the SDK releases those wrappers.
+        original = sys.stdin, sys.stdout
+        with (
+            os.fdopen(os.dup(sys.stdin.fileno()), "r", encoding="utf-8") as reader,
+            os.fdopen(os.dup(sys.stdout.fileno()), "w", encoding="utf-8") as writer,
+        ):
+            try:
+                sys.stdin, sys.stdout = reader, writer
+                return app.run(transport="stdio")
+            finally:
+                sys.stdin, sys.stdout = original
     if action == "start":
         from .webapp import serve
 
@@ -273,6 +314,26 @@ def run(args):
     if not (args.vault / "HEAD.ck").is_file():
         raise KeepsError("No vault here. Use chatkeeps init or choose --vault.")
     v = Vault.unlock(args.vault, secret(args))
+    if action == "relay":
+        op = args.operation
+        if op == "collect":
+            with v.session():
+                if relay.active(v).get("paused"):
+                    raise KeepsError("Collection paused. Run chatkeeps relay resume first.")
+            return relay.collect(v)
+        with v.session(write=op in ("create", "rotate", "pause", "resume")):
+            if op == "create":
+                return relay.prepare(v, args.url, args.label, args.out)
+            if op == "rotate":
+                return relay.prepare(v, "", "", args.out, rotate=True)
+            if op in ("pause", "resume"):
+                return relay.pause(v, op == "pause")
+            if op == "plugin":
+                from .plugin import package
+
+                separate(args.out, v.root)
+                return package(relay.active(v)["url"], args.out)
+            return relay.describe(v)
     if action == "open":
         from .webapp import serve
 
@@ -346,7 +407,7 @@ def run(args):
             return library.decide(v, args.id, action, **params)
     with v.session(write=action in ("unlink", "extract", "source")):
         if action == "status":
-            return {**library.stats(v), "schedule": sync.window(v.root)}
+            return {**library.stats(v), "schedule": sync.window(v.root), "relay": relay.describe(v)}
         if action == "verify":
             return v.verify()
         if action == "read":

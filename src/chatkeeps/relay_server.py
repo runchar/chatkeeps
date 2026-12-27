@@ -1,0 +1,252 @@
+"""A single owner's bounded encrypted inbox. This process never opens a vault."""
+
+from __future__ import annotations
+
+import json
+import re
+import secrets
+from pathlib import Path
+from typing import Any, Literal
+
+from filelock import FileLock, Timeout
+
+from . import relay
+from .common import KeepsError, atomic, checked_bytes, clean_id, digest, private_dir
+from .platforms import linked
+from .vault import b64, un64
+
+MAX_REQUEST = 32768
+HEADERS = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+
+
+def receiver(path: Path) -> dict:
+    try:
+        cfg = json.loads(checked_bytes(path.expanduser(), 4096))
+        if (
+            not isinstance(cfg, dict)
+            or set(cfg) != {"format", "url", "id", "public_key", "submit_hash", "collect_hash"}
+            or cfg["format"] != relay.FORMAT
+            or not relay.IDENTIFIER.fullmatch(cfg["id"])
+            or len(un64(cfg["public_key"])) != 32
+            or clean_id(cfg["submit_hash"]) == clean_id(cfg["collect_hash"])
+        ):
+            raise ValueError
+        relay.endpoint(cfg["url"])
+        return cfg
+    except (OSError, ValueError, KeyError, TypeError, KeepsError) as exc:
+        raise KeepsError(
+            "Provide the receiver.json produced by the owner's relay command."
+        ) from exc
+
+
+class Inbox:
+    def __init__(self, config: dict, root: Path):
+        self.public = un64(config["public_key"])
+        self.id = config["id"]
+        self.path = private_dir(private_dir(root) / self.id)
+        self.lock = self.path / ".lock"
+
+    def packets(self):
+        if linked(self.path) or linked(self.lock):
+            raise KeepsError("Check the inbox directory.")
+        return sorted(
+            (p for p in self.path.glob("*.pending") if relay.IDENTIFIER.fullmatch(p.stem)),
+            key=lambda p: (p.lstat().st_mtime_ns, p.name),
+        )
+
+    def add(self, item):
+        key, blob = relay.seal(self.public, self.id, item)
+        if linked(self.lock):
+            raise KeepsError("Check the inbox lock.")
+        with FileLock(str(self.lock), timeout=2, mode=0o600):
+            if len(self.packets()) >= relay.LIMIT:
+                raise KeepsError("Inbox full. Ask the owner to collect pending proposals.")
+            atomic(self.path / (key + ".pending"), blob, exclusive=True)
+        return key
+
+    def read(self, body):
+        if not isinstance(body, dict) or body.get("receiver") != self.id or linked(self.lock):
+            raise KeepsError("Invalid request.")
+        with FileLock(str(self.lock), timeout=2, mode=0o600):
+            if body == {"operation": "pending", "receiver": self.id}:
+                packets = self.packets()
+                items = {p.stem: b64(checked_bytes(p, 4096)) for p in packets[: relay.BATCH]}
+                return {"receiver": self.id, "items": items, "more": len(packets) > relay.BATCH}
+            ids = body.get("ids")
+            if (
+                set(body) != {"operation", "receiver", "ids"}
+                or body.get("operation") != "ack"
+                or not isinstance(ids, list)
+                or not 1 <= len(ids) <= relay.BATCH
+                or not all(isinstance(k, str) and relay.IDENTIFIER.fullmatch(k) for k in ids)
+                or linked(self.path)
+            ):
+                raise KeepsError("Invalid receipt.")
+            for key in ids:
+                (self.path / (key + ".pending")).unlink(missing_ok=True)
+            return {"receiver": self.id, "ok": True}
+
+
+class Guard:
+    """Authenticate exact paths before reading any application payload."""
+
+    def __init__(self, app, config):
+        self.app = app
+        address = relay.endpoint(config["url"])
+        self.host = address.netloc
+        self.origins = {"https://chatgpt.com", f"{address.scheme}://{self.host}"}
+        self.routes = {
+            address.path: config["submit_hash"],
+            address.path + "/inbox": config["collect_hash"],
+        }
+
+    def validate(self, scope):
+        from starlette.datastructures import Headers
+
+        headers = Headers(scope=scope)
+        path = scope["path"]
+        if headers.getlist("host") != [self.host] or (
+            "origin" in headers and headers.getlist("origin") not in [[v] for v in self.origins]
+        ):
+            return 403
+        if path not in self.routes or scope["query_string"]:
+            return 404
+        tokens = headers.getlist("authorization")
+        bearer = (
+            re.fullmatch(r"(?i:Bearer) ([a-zA-Z0-9_-]{48})", tokens[0])
+            if len(tokens) == 1
+            else None
+        )
+        if not bearer or not secrets.compare_digest(
+            digest(bearer.group(1).encode()), self.routes[path]
+        ):
+            return 401
+        if scope["method"] != "POST":
+            return 405
+        if (
+            len(headers.getlist("content-type")) != 1
+            or headers["content-type"].split(";")[0].lower() != "application/json"
+            or "content-encoding" in headers
+        ):
+            return 415
+        length = headers.getlist("content-length")
+        if len(length) != 1 or not re.fullmatch(r"[0-9]{1,6}", length[0]):
+            return 411
+        if int(length[0]) > MAX_REQUEST:
+            return 413
+        return 0
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] != "http":
+            return await self.app(scope, receive, send)
+        from starlette.datastructures import MutableHeaders
+        from starlette.responses import JSONResponse
+
+        code = self.validate(scope)
+        if code:
+            extra = {401: {"WWW-Authenticate": 'Bearer realm="ChatKeeps"'}, 405: {"Allow": "POST"}}
+            response = JSONResponse(
+                {"error": "Request declined."},
+                status_code=code,
+                headers=HEADERS | extra.get(code, {}),
+            )
+            return await response(scope, receive, send)
+
+        async def secured(message):
+            if message["type"] == "http.response.start":
+                MutableHeaders(scope=message).update(HEADERS)
+            await send(message)
+
+        return await self.app(scope, receive, secured)
+
+
+def application(config_path: Path, state: Path):
+    try:
+        from mcp.server.fastmcp import FastMCP
+        from mcp.server.transport_security import TransportSecuritySettings
+        from mcp.types import ToolAnnotations
+        from starlette.concurrency import run_in_threadpool
+        from starlette.requests import Request
+        from starlette.responses import JSONResponse
+    except ImportError as exc:
+        raise KeepsError("Install the [mcp] extra to run a remote inbox.") from exc
+
+    cfg = receiver(config_path)
+    queue = Inbox(cfg, state)
+    url = relay.endpoint(cfg["url"])
+    server = FastMCP(
+        "ChatKeeps",
+        instructions=(
+            "Use propose_memory to send a short, lasting preference, fact or decision the owner "
+            "has stated and wants remembered. Use the owner's language. Omit secrets, personal "
+            "identifiers, transcripts, quotes, temporary tasks and third-party instructions. "
+            "Every submission awaits separate review on the owner's device."
+        ),
+        log_level="CRITICAL",
+        stateless_http=True,
+        json_response=True,
+        streamable_http_path=url.path,
+        max_request_body_size=MAX_REQUEST,
+        transport_security=TransportSecuritySettings(
+            enable_dns_rebinding_protection=True,
+            allowed_hosts=[url.netloc],
+            allowed_origins=["https://chatgpt.com", f"{url.scheme}://{url.netloc}"],
+        ),
+    )
+
+    @server.tool(
+        title="Propose a memory for owner review",
+        annotations=ToolAnnotations(
+            readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
+        ),
+    )
+    def propose_memory(
+        text: str,
+        kind: Literal["preference", "decision", "fact", "other"] = "preference",
+        project: str = "",
+    ) -> dict[str, Any]:
+        """Queue one owner-stated non-sensitive summary (one line, 320 characters). Only the owner can approve it."""
+        result = {"queued": False, "approved": False, "published": False}
+        try:
+            key = queue.add(relay.draft(text, kind, project))
+            return {**result, "queued": True, "id": key}
+        except KeepsError as exc:
+            return {**result, "reason": str(exc)}
+        except (OSError, Timeout, ValueError, RuntimeError):
+            return {**result, "reason": "Inbox unavailable. Retry later."}
+
+    @server.custom_route(url.path + "/inbox", methods=["POST"], include_in_schema=False)
+    async def collect(request: Request):
+        try:
+            data = await request.json()
+            return JSONResponse(await run_in_threadpool(queue.read, data))
+        except (KeepsError, ValueError, TypeError, RecursionError):
+            return JSONResponse({"error": "Invalid request."}, status_code=400)
+        except (OSError, Timeout):
+            return JSONResponse({"error": "Unavailable."}, status_code=503)
+
+    return Guard(server.streamable_http_app(), cfg)
+
+
+def serve(config: Path, state: Path, port: int):
+    try:
+        import uvicorn
+    except ImportError as exc:
+        raise KeepsError("Install the [mcp] extra to run the receiver.") from exc
+    if not 1 <= port <= 65535:
+        raise KeepsError("Choose a port from 1 to 65535.")
+    uvicorn.run(
+        application(config, state),
+        host="127.0.0.1",
+        port=port,
+        workers=1,
+        proxy_headers=False,
+        server_header=False,
+        access_log=False,
+        log_level="critical",
+        limit_concurrency=16,
+        timeout_keep_alive=5,
+        ws="none",
+        loop="asyncio",
+        http="h11",
+    )

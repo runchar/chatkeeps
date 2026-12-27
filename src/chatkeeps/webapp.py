@@ -11,7 +11,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
-from . import library, sharing, sync
+from . import library, relay, sharing, sync
 from .common import KeepsError, encode
 from .vault import MAX_SOURCE, Vault
 
@@ -62,12 +62,20 @@ def operate(v: Vault, args: dict, *, demo: bool):
                 **library.stats(v),
                 "demo": demo,
                 "inbox": queue,
+                "relay": v.state["relay"]["label"]
+                if relay.describe(v)["enabled"] and not demo
+                else "",
                 "schedule": sync.window(v.root),
                 "sources": [
                     {"id": r["id"], "provider": r["provider"], "indexed": r["indexed"]}
                     for r in sync.listing(v)
                 ],
             }
+    if op == "collect":
+        with v.session():
+            if demo or not relay.describe(v)["enabled"]:
+                raise KeepsError("Connect a remote inbox first.")
+        return relay.collect(v)
     if op == "scan":
         if demo:
             raise KeepsError("This demo uses only its fictional files.")

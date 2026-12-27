@@ -119,3 +119,42 @@ def test_stdio_utf8_from_redirected_handles(tmp_path):
         timeout=60,
     )
     assert "档案" in json.loads(result.stdout.decode("utf-8"))["created"]
+
+
+def test_classifier_prompt_uses_private_stream():
+    import subprocess
+    import sys
+
+    from chatkeeps.platforms import prompt_stream
+
+    data = ("Field notebook 标签首选绿色。\n" * 8).encode()
+    with prompt_stream(data) as (filename, stdin):
+        assert "Field" not in filename
+        if os.name == "nt":
+            assert filename.startswith(r"\\.\pipe\chatkeeps-") and stdin is None
+        else:
+            assert filename == "/dev/stdin" and stdin == data
+        received = subprocess.run(
+            [
+                sys.executable,
+                "-I",
+                "-c",
+                "import sys; sys.stdout.buffer.write(open(sys.argv[1],'rb').read())",
+                filename,
+            ],
+            input=stdin,
+            stdout=subprocess.PIPE,
+            timeout=8,
+            check=True,
+        )
+    assert received.stdout == data
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows named pipe cancellation")
+def test_abandoned_prompt_pipe_is_closed():
+    from chatkeeps.platforms import prompt_stream
+
+    with pytest.raises(OSError, match="consume"), prompt_stream(b"fictional") as (name, _):
+        pass
+    with pytest.raises(OSError):
+        open(name, "rb")

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
-from . import adapters, backup, library, sharing
+from . import adapters, backup, library, relay, sharing
 from .common import KeepsError, atomic, checked_bytes, digest, encode, name, separate, uid
 from .platforms import linked
 from .vault import Vault
@@ -209,8 +209,20 @@ def sync(v: Vault, target: str | None, *, force=False, clock=None, classifier=No
             try:
                 queue = sharing.collect(v)
                 result = scan(v, classifier=classifier)
+                try:
+                    remote = relay.collect(v)
+                except (KeepsError, OSError):
+                    # A remote outage must not suppress the owner's encrypted backup.
+                    remote = {"failed": True, "requests": None, "invalid": 0}
                 receipt = backup.backup(v, target) if target else None
-                outcome = "partial" if result["failed"] or queue["invalid"] else "ok"
+                outcome = (
+                    "partial"
+                    if result["failed"]
+                    or queue["invalid"]
+                    or remote.get("failed")
+                    or remote["invalid"]
+                    else "ok"
+                )
                 save(outcome)
                 return {
                     "skipped": False,
@@ -218,6 +230,7 @@ def sync(v: Vault, target: str | None, *, force=False, clock=None, classifier=No
                     "outcome": outcome,
                     "local": result,
                     "proposals": queue,
+                    "relay": remote,
                     "backup": receipt,
                     "connections": receipt["connections"] if receipt else 0,
                 }

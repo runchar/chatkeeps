@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+from contextlib import contextmanager
 from pathlib import Path
 
 
@@ -112,3 +113,84 @@ def default_vault() -> Path:
 
 def client_args(path: Path, *, frozen: bool) -> list[str]:
     return (["mcp"] if frozen else ["-I", "-m", "chatkeeps.mcp_server"]) + ["--client", str(path)]
+
+
+@contextmanager
+def prompt_stream(payload: bytes):
+    """Give a trusted classifier a readable path without writing the prompt to disk."""
+    if os.name != "nt":
+        yield "/dev/stdin", payload
+        return
+
+    import secrets
+    import threading
+
+    import ntsecuritycon
+    import pywintypes
+    import win32con
+    import win32file
+    import win32pipe
+    import win32security as sec
+
+    # Restrict the pipe to the owner and reject remote clients. The identifier
+    # on the command line is random and contains no part of the statement.
+    path = r"\\.\pipe\chatkeeps-" + secrets.token_hex(24)
+    try:
+        access = sec.ACL()
+        access.AddAccessAllowedAceEx(
+            sec.ACL_REVISION, 0, ntsecuritycon.FILE_ALL_ACCESS, _user_sid()
+        )
+        security = pywintypes.SECURITY_ATTRIBUTES()
+        security.SECURITY_DESCRIPTOR.SetSecurityDescriptorDacl(1, access, 0)
+        security.bInheritHandle = False
+        pipe = win32pipe.CreateNamedPipe(
+            path,
+            win32pipe.PIPE_ACCESS_OUTBOUND | 0x00080000,  # FILE_FLAG_FIRST_PIPE_INSTANCE
+            win32pipe.PIPE_TYPE_BYTE
+            | win32pipe.PIPE_WAIT
+            | 0x00000008,  # PIPE_REJECT_REMOTE_CLIENTS
+            1,
+            16384,
+            16384,
+            5000,
+            security,
+        )
+    except pywintypes.error as exc:
+        raise OSError("Could not create a private prompt pipe.") from exc
+    cancelled = threading.Event()
+    delivered = threading.Event()
+
+    def send():
+        try:
+            try:
+                win32pipe.ConnectNamedPipe(pipe, None)
+            except pywintypes.error as exc:
+                if exc.winerror != 535:  # ERROR_PIPE_CONNECTED
+                    raise
+            if not cancelled.is_set():
+                win32file.WriteFile(pipe, payload)
+                win32file.FlushFileBuffers(pipe)
+                delivered.set()
+        except pywintypes.error:
+            pass
+        finally:
+            pipe.Close()
+
+    writer = threading.Thread(target=send, daemon=True)
+    writer.start()
+    try:
+        yield path, None
+    finally:
+        # If the program exits before opening its input, wake the writer.
+        cancelled.set()
+        if writer.is_alive() and not delivered.is_set():
+            try:
+                handle = win32file.CreateFile(
+                    path, win32con.GENERIC_READ, 0, None, win32con.OPEN_EXISTING, 0, None
+                )
+                handle.Close()
+            except pywintypes.error:
+                pass
+        writer.join(timeout=1)
+    if not delivered.is_set():
+        raise OSError("The classifier did not consume its private input.")
