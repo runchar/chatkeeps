@@ -8,6 +8,7 @@ import json
 import re
 import secrets
 import ssl
+import time
 import unicodedata
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -97,6 +98,7 @@ def prepare(v: Vault, url: str, label: str, destination: Path, *, rotate=False):
     destination = private_dir(destination, new=True)
     atomic(destination / "receiver.json", encode(receiver), exclusive=True)
     atomic(destination / "submit.ckkey", submit.encode() + b"\n", exclusive=True)
+    owner["setup_dir"] = str(destination)
     v.state["relay"] = owner
     v.touch()
     return {
@@ -268,7 +270,7 @@ def collect(v: Vault) -> dict:
                     v,
                     index,
                     {**item, "method": "proposal"},
-                    {"provider": "MCP · " + owner["label"], "receipt": key},
+                    {"provider": "MCP · " + owner["label"], "receipt": key, "at": int(time.time())},
                 )
                 for key, item in records.items()
             )

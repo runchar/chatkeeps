@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
 from . import library, relay, sharing, sync
-from .common import KeepsError, encode
+from .common import KeepsError, encode, uid
 from .vault import MAX_SOURCE, Vault
 
 STATIC = {
@@ -65,12 +65,30 @@ def operate(v: Vault, args: dict, *, demo: bool):
                 "relay": v.state["relay"]["label"]
                 if relay.describe(v)["enabled"] and not demo
                 else "",
+                "paired": bool(v.state.get("relay")) and not demo,
                 "schedule": sync.window(v.root),
                 "sources": [
                     {"id": r["id"], "provider": r["provider"], "indexed": r["indexed"]}
                     for r in sync.listing(v)
                 ],
             }
+    if op in ("pair", "relay-info", "pause", "resume"):
+        if demo:
+            raise KeepsError("Open a personal archive to connect a remote inbox.")
+        with v.session(write=op != "relay-info"):
+            if op == "pair":
+                from .plugin import package
+
+                url = args["url"]
+                if relay.endpoint(url).scheme != "https":
+                    raise KeepsError("A web assistant needs a public HTTPS endpoint.")
+                directory = v.root.parent / ("ChatKeeps-Setup-" + uid()[:10])
+                relay.prepare(v, url, "ChatGPT", directory)
+                package(url, directory / "ChatKeeps.zip", chatgpt_oauth=True)
+            elif op in ("pause", "resume"):
+                relay.pause(v, op == "pause")
+            settings = relay.active(v)
+            return {**relay.describe(v), "folder": settings.get("setup_dir", "")}
     if op == "collect":
         with v.session():
             if demo or not relay.describe(v)["enabled"]:

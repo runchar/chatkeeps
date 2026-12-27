@@ -617,10 +617,17 @@ function collectButton() {
       pageOffset = 0;
       await render();
       toast(
-        format(result.queued) + t(" new. ", " 条新候选。") +
-          format(result.duplicates) + t(" duplicates.", " 条重复。") +
+        format(result.queued) +
+          t(" new. ", " 条新候选。") +
+          format(result.duplicates) +
+          t(" duplicates.", " 条重复。") +
           (result.invalid ? t(" Check the receiver.", " 请检查接收端。") : "") +
-          (result.more ? t(" Collect again for the next batch.", " 再收取一次可取回下一批。") : ""),
+          (result.more
+            ? t(
+                " Collect again for the next batch.",
+                " 再收取一次可取回下一批。",
+              )
+            : ""),
       );
     },
     "btn",
@@ -1053,6 +1060,145 @@ function statsBar() {
     ...items.map(([v, k]) => panel(sub(k), el("strong", "", format(v)))),
   );
 }
+async function showPair(settings) {
+  const pause = button(
+    settings.enabled
+      ? t("Pause collection", "暂停收取")
+      : t("Resume collection", "恢复收取"),
+    async () => {
+      await api(settings.enabled ? "pause" : "resume");
+      dialog.close();
+      await render();
+    },
+    "btn",
+  );
+  modal(
+    t("Remote inbox settings", "远程收件箱设置"),
+    sub(t("MCP endpoint", "MCP 服务地址")),
+    el("pre", "mono", settings.url),
+    settings.folder
+      ? stack(
+          sub(t("Private setup folder on this computer", "本机的私有配置目录")),
+          el("pre", "mono", settings.folder),
+        )
+      : null,
+    sub(
+      t(
+        "1. Put only receiver.json on your HTTPS host. Follow docs/remote.md to start the service.",
+        "1. 只把 receiver.json 传到自己的 HTTPS 服务器，按 docs/remote.zh-CN.md 启动服务。",
+      ),
+    ),
+    sub(
+      t(
+        "2. Add your MCP URL in ChatGPT with OAuth and CIMD. Enter the key from submit.ckkey on your own domain's sign-in page.",
+        "2. 在 ChatGPT 添加上述 MCP 地址，选择 OAuth 和 CIMD。在你自己域名的授权页填写 submit.ckkey 里的提交密钥。",
+      ),
+    ),
+    sub(
+      t(
+        "3. Ask ChatGPT to propose a preference. Click Collect proposals or run daily sync to review it here.",
+        "3. 让 ChatGPT 提交一条偏好，点「收取候选」或等待每日同步，回到本机审核。",
+      ),
+    ),
+    notice(
+      t(
+        "Pausing stops this computer from fetching proposals. The server can still receive them.",
+        "暂停后，这台电脑停止收取，服务器仍可接收新候选。",
+      ),
+    ),
+    div(
+      "buttons",
+      pause,
+      button(t("Done", "完成"), () => dialog.close(), "btn primary"),
+    ),
+  );
+}
+
+function setupPair() {
+  const addr = input("", "https://example.org/chatkeeps/mcp");
+  addr.type = "url";
+  addr.autocomplete = "off";
+  addr.spellcheck = false;
+  const create = button(
+    t("Create setup files", "生成配置文件"),
+    async () => {
+      const url = addr.value.trim();
+      if (!url.startsWith("https://") || !url.endsWith("/mcp"))
+        throw Error(
+          t(
+            "Enter your HTTPS address ending in /mcp.",
+            "请填写以 /mcp 结尾的 HTTPS 地址。",
+          ),
+        );
+      const settings = await api("pair", { url });
+      await render();
+      await showPair(settings);
+    },
+    "btn primary",
+    "link",
+  );
+  modal(
+    t("Connect ChatGPT", "连接 ChatGPT"),
+    sub(
+      t(
+        "Use a server you control. ChatGPT can submit a short proposal, and you review it on this device.",
+        "使用你控制的服务器。ChatGPT 只提交简短的记忆候选，你在本机审核。",
+      ),
+    ),
+    field(t("Your HTTPS MCP address", "你的 HTTPS MCP 地址"), addr),
+    sub(
+      t(
+        "ChatKeeps creates a private setup folder next to this vault. It includes receiver.json, a submission key and a private OAuth plugin. Daily sync collects proposals from this address.",
+        "ChatKeeps 会在档案旁生成私有配置目录，内含接收端配置、提交密钥和私人 OAuth 插件。每日同步从这个地址收取候选。",
+      ),
+    ),
+    div("buttons", create),
+  );
+  addr.focus();
+}
+
+function remotePanel() {
+  const configure = info.demo
+    ? null
+    : info.paired
+      ? button(
+          t("Connection settings", "连接设置"),
+          async () => showPair(await api("relay-info")),
+          "btn",
+          "link",
+        )
+      : button(
+          t("Connect ChatGPT", "连接 ChatGPT"),
+          setupPair,
+          "btn primary",
+          "link",
+        );
+  return panel(
+    stack(
+      title(2, t("Remote MCP inbox", "远程 MCP 收件箱")),
+      info.relay
+        ? sub(
+            info.relay +
+              t(
+                " can submit proposals. Collect them now or with your daily sync, then choose recipients here.",
+                " 可以提交候选。点此收取或等到每日同步，再在本机选择共享对象。",
+              ),
+          )
+        : info.paired
+          ? notice(
+              t("Collection is paused on this device.", "这台设备已暂停收取。"),
+            )
+          : sub(
+              t(
+                "Use your own HTTPS service to receive new summaries from a web assistant. Keep the original conversation in your private archive.",
+                "通过自己的 HTTPS 服务接收网页助手提炼的新记忆。完整对话仍由你单独归档。",
+              ),
+            ),
+      info.demo ? null : div("buttons", collectButton(), configure),
+    ),
+  );
+}
+
 function clientsPage() {
   const links = stack();
   for (const label of info.clients)
@@ -1090,15 +1236,7 @@ function clientsPage() {
           )
         : null,
       panel(stack(title(2, t("Linked clients", "已授权客户端")), links)),
-      panel(
-        stack(
-          div("split", title(2, t("Remote MCP inbox", "远程 MCP 收件箱")), collectButton()),
-          info.relay
-            ? sub(info.relay + t(" can send proposals. Collect them here or during daily sync. Review and choose recipients on this device.", " 可以提交候选。点此收取，或等每日同步时自动收取。在这台设备上审核并选择共享对象。"))
-            : sub(t("Submit short summaries from a web assistant for local review. Pair your HTTPS service using the steps in docs/remote.md.", "让网页助手把简短的记忆摘要送来本机审核。按 docs/remote.zh-CN.md 完成 HTTPS 服务配对。")),
-          info.relay ? null : el("pre", "mono", "chatkeeps relay --help"),
-        ),
-      ),
+      remotePanel(),
       panel(
         stack(
           title(2, t("Connect an MCP client", "接入 MCP 客户端")),

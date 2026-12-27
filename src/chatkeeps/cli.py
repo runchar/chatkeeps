@@ -206,13 +206,25 @@ def parser():
     operations.add_parser("rotate", help="Replace both access keys for this inbox").add_argument(
         "--out", required=True, type=Path, help="A new private directory"
     )
-    operations.add_parser(
-        "plugin", help="Build a private plugin ZIP for your endpoint"
-    ).add_argument("--out", required=True, type=Path)
+    bundle = operations.add_parser("plugin", help="Build a private plugin ZIP for your endpoint")
+    bundle.add_argument("--out", required=True, type=Path)
+    bundle.add_argument(
+        "--chatgpt-oauth", action="store_true", help="Use your receiver's ChatGPT OAuth sign-in"
+    )
     serve = operations.add_parser("serve", help="Run the vault-free loopback receiver behind HTTPS")
     serve.add_argument("--config", type=Path, required=True, help="Path to receiver.json")
     serve.add_argument("--state", type=Path, required=True, help="Encrypted spool directory")
     serve.add_argument("--port", type=int, default=8787)
+    serve.add_argument(
+        "--socket-activated",
+        action="store_true",
+        help="Use a systemd loopback socket and exit after 10 idle minutes",
+    )
+    serve.add_argument(
+        "--chatgpt-oauth",
+        action="store_true",
+        help="Enable ChatGPT authentication with PKCE and CIMD over HTTPS",
+    )
     return p
 
 
@@ -250,7 +262,13 @@ def run(args):
     if action == "relay" and args.operation == "serve":
         from .relay_server import serve as serve_relay
 
-        return serve_relay(args.config, args.state, args.port)
+        return serve_relay(
+            args.config,
+            args.state,
+            args.port,
+            chatgpt_oauth=args.chatgpt_oauth,
+            socket_activated=args.socket_activated,
+        )
     if action == "mcp":
         from .mcp_server import server
 
@@ -332,7 +350,7 @@ def run(args):
                 from .plugin import package
 
                 separate(args.out, v.root)
-                return package(relay.active(v)["url"], args.out)
+                return package(relay.active(v)["url"], args.out, chatgpt_oauth=args.chatgpt_oauth)
             return relay.describe(v)
     if action == "open":
         from .webapp import serve

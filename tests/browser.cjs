@@ -213,6 +213,48 @@ async function run() {
     if (await p.locator("dialog script, dialog b").count())
       throw Error("markup inserted from transcript");
     await click("Close");
+    await click("Assistants");
+    await click("Connect ChatGPT");
+    await p.getByLabel("Your HTTPS MCP address").fill("http://example.org/mcp");
+    await click("Create setup files");
+    await p.locator("dialog .error").filter({ hasText: "HTTPS" }).waitFor();
+    await p
+      .getByLabel("Your HTTPS MCP address")
+      .fill("https://example.org/chatkeeps/mcp");
+    await click("Create setup files");
+    await has("Remote inbox settings");
+    const folder = fs
+      .readdirSync(temp)
+      .find((name) => name.startsWith("ChatKeeps-Setup-"));
+    if (!folder || !fs.existsSync(path.join(temp, folder, "ChatKeeps.zip")))
+      throw Error("plugin bundle");
+    const submitKey = fs
+      .readFileSync(path.join(temp, folder, "submit.ckkey"), "utf8")
+      .trim();
+    if ((await p.locator("body").innerText()).includes(submitKey))
+      throw Error("secret in HTML");
+    await layout("desktop setup");
+    await click("Pause collection");
+    await has("Collection is paused on this device.");
+    await click("Connection settings");
+    await click("Resume collection");
+    await p
+      .getByRole("button", { name: "Collect proposals", exact: true })
+      .waitFor();
+    await p
+      .getByRole("button", { name: /^Memories/ })
+      .first()
+      .click();
+    await p
+      .getByRole("button", { name: "Collect proposals", exact: true })
+      .waitFor();
+    for (const w of [1220, 980, 786, 412, 360]) {
+      await p.setViewportSize({ width: w, height: 824 });
+      await layout("connected " + w);
+    }
+    console.log(
+      "PASS private OAuth pairing, offline settings, pause and resume",
+    );
     await click("Lock");
     await has("Archive locked");
     const counts = JSON.parse(

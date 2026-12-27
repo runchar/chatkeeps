@@ -342,3 +342,28 @@ def test_private_plugin_bundle(tmp_path):
         plugin.package(url, path)
     with pytest.raises(KeepsError):
         plugin.package("http://127.0.0.1/mcp", path)
+
+
+def test_desktop_pairing_never_returns_credentials(vault):
+    args = {"op": "pair", "url": "https://example.org/chatkeeps/mcp"}
+    with pytest.raises(KeepsError):
+        webapp.operate(vault, args, demo=True)
+    with pytest.raises(KeepsError):
+        webapp.operate(vault, {**args, "url": "http://127.0.0.1/mcp"}, demo=False)
+    result = webapp.operate(vault, args, demo=False)
+    folder = Path(result["folder"])
+    assert folder.parent == vault.root.parent
+    assert {file.name for file in folder.iterdir()} == {
+        "receiver.json",
+        "submit.ckkey",
+        "ChatKeeps.zip",
+    }
+    key = (folder / "submit.ckkey").read_text().strip()
+    owner = vault.state["relay"]
+    for op, enabled in [("relay-info", True), ("pause", False), ("resume", True)]:
+        metadata = webapp.operate(vault, {"op": op}, demo=False)
+        assert metadata["enabled"] is enabled
+        for secret in (key, owner["collect_token"], owner["private_key"]):
+            assert secret not in str(metadata) + str(result)
+    with pytest.raises(KeepsError):
+        webapp.operate(vault, args, demo=False)

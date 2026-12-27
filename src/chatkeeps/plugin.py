@@ -42,7 +42,7 @@ POLICY = """policy:
 """
 
 
-def package(url: str, destination: Path) -> dict:
+def package(url: str, destination: Path, *, chatgpt_oauth=False) -> dict:
     if endpoint(url).scheme != "https":
         raise KeepsError("A private plugin needs a public HTTPS endpoint.")
     if destination.suffix.lower() != ".zip":
@@ -76,15 +76,23 @@ def package(url: str, destination: Path) -> dict:
             }
         },
     }
+    auth = (
+        {
+            "type": "oauth",
+            "client": {"mode": "cimd"},
+            "baseScopes": ["chatkeeps.propose"],
+            "defaultScopes": ["chatkeeps.propose", "offline_access"],
+        }
+        if chatgpt_oauth
+        else {"type": "api_key", "headerScheme": "bearer"}
+    )
     mcp = {
         "$schema": SCHEMA + "mcp.schema.json",
         "mcpServers": {
             "chatkeeps": {
                 "type": "streamable-http",
                 "url": url,
-                "extensions": {
-                    "com.openai": {"auth": {"type": "api_key", "headerScheme": "bearer"}}
-                },
+                "extensions": {"com.openai": {"auth": auth}},
             }
         },
     }
@@ -104,5 +112,7 @@ def package(url: str, destination: Path) -> dict:
     return {
         "plugin": str(destination.expanduser().absolute()),
         "url": url,
-        "auth": "Bearer key supplied separately through connection settings",
+        "auth": "ChatGPT OAuth with PKCE"
+        if chatgpt_oauth
+        else "Bearer key supplied separately through connection settings",
     }

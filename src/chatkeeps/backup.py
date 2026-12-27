@@ -248,6 +248,7 @@ def restore(source: Path, root: Path, passphrase: bytes, *, snapshot: str | None
             restored.state["sources"] = {}
             if restored.state.get("relay"):
                 restored.state["relay"]["paused"] = True
+                restored.state["relay"].pop("setup_dir", None)
             # Keep future backups distinct even after restoring an older recovery point.
             restored.state["vault"] = uid()
             restored.state["proposal_key"] = b64(bytes(PrivateKey.generate()))

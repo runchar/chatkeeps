@@ -90,10 +90,12 @@ class Inbox:
 class Guard:
     """Authenticate exact paths before reading any application payload."""
 
-    def __init__(self, app, config):
+    def __init__(self, app, config, oauth=None):
+        self.oauth = oauth
         self.app = app
         address = relay.endpoint(config["url"])
         self.host = address.netloc
+        self.submit_path = address.path
         self.origins = {"https://chatgpt.com", f"{address.scheme}://{self.host}"}
         self.routes = {
             address.path: config["submit_hash"],
@@ -109,6 +111,8 @@ class Guard:
             "origin" in headers and headers.getlist("origin") not in [[v] for v in self.origins]
         ):
             return 403
+        if self.oauth and path in self.oauth.paths:
+            return 0
         if path not in self.routes or scope["query_string"]:
             return 404
         tokens = headers.getlist("authorization")
@@ -117,8 +121,11 @@ class Guard:
             if len(tokens) == 1
             else None
         )
-        if not bearer or not secrets.compare_digest(
-            digest(bearer.group(1).encode()), self.routes[path]
+        if not bearer:
+            return 401
+        value = bearer.group(1)
+        if not secrets.compare_digest(digest(value.encode()), self.routes[path]) and not (
+            self.oauth and path == self.submit_path and self.oauth.valid(value)
         ):
             return 401
         if scope["method"] != "POST":
@@ -144,7 +151,12 @@ class Guard:
 
         code = self.validate(scope)
         if code:
-            extra = {401: {"WWW-Authenticate": 'Bearer realm="ChatKeeps"'}, 405: {"Allow": "POST"}}
+            challenge = (
+                self.oauth.challenge
+                if self.oauth and scope["path"] == self.submit_path
+                else 'Bearer realm="ChatKeeps"'
+            )
+            extra = {401: {"WWW-Authenticate": challenge}, 405: {"Allow": "POST"}}
             response = JSONResponse(
                 {"error": "Request declined."},
                 status_code=code,
@@ -157,10 +169,18 @@ class Guard:
                 MutableHeaders(scope=message).update(HEADERS)
             await send(message)
 
+        if self.oauth and scope["path"] in self.oauth.paths:
+            from starlette.requests import Request
+
+            try:
+                response = await self.oauth.handle(Request(scope, receive))
+            except (OSError, ValueError, KeyError, TypeError, KeepsError):
+                response = JSONResponse({"error": "Request declined."}, status_code=400)
+            return await response(scope, receive, secured)
         return await self.app(scope, receive, secured)
 
 
-def application(config_path: Path, state: Path):
+def application(config_path: Path, state: Path, *, chatgpt_oauth=False):
     try:
         from mcp.server.fastmcp import FastMCP
         from mcp.server.transport_security import TransportSecuritySettings
@@ -174,6 +194,11 @@ def application(config_path: Path, state: Path):
     cfg = receiver(config_path)
     queue = Inbox(cfg, state)
     url = relay.endpoint(cfg["url"])
+    oauth = None
+    if chatgpt_oauth:
+        from .oauth import ChatGPT
+
+        oauth = ChatGPT(cfg, queue.path)
     server = FastMCP(
         "ChatKeeps",
         instructions=(
@@ -196,6 +221,9 @@ def application(config_path: Path, state: Path):
 
     @server.tool(
         title="Propose a memory for owner review",
+        meta={"securitySchemes": [{"type": "oauth2", "scopes": ["chatkeeps.propose"]}]}
+        if oauth
+        else None,
         annotations=ToolAnnotations(
             readOnlyHint=False, destructiveHint=False, idempotentHint=False, openWorldHint=False
         ),
@@ -225,18 +253,17 @@ def application(config_path: Path, state: Path):
         except (OSError, Timeout):
             return JSONResponse({"error": "Unavailable."}, status_code=503)
 
-    return Guard(server.streamable_http_app(), cfg)
+    return Guard(server.streamable_http_app(), cfg, oauth)
 
 
-def serve(config: Path, state: Path, port: int):
+def serve(config: Path, state: Path, port: int, *, chatgpt_oauth=False, socket_activated=False):
     try:
         import uvicorn
     except ImportError as exc:
         raise KeepsError("Install the [mcp] extra to run the receiver.") from exc
     if not 1 <= port <= 65535:
         raise KeepsError("Choose a port from 1 to 65535.")
-    uvicorn.run(
-        application(config, state),
+    options = dict(
         host="127.0.0.1",
         port=port,
         workers=1,
@@ -250,3 +277,13 @@ def serve(config: Path, state: Path, port: int):
         loop="asyncio",
         http="h11",
     )
+    app = application(config, state, chatgpt_oauth=chatgpt_oauth)
+    if socket_activated:
+        from .activation import IdleExit, listener
+
+        with listener(port) as sock:
+            idle = IdleExit(app)
+            idle.server = uvicorn.Server(uvicorn.Config(idle, **options))
+            idle.server.run(sockets=[sock])
+        return
+    uvicorn.run(app, **options)
