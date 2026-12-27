@@ -166,7 +166,7 @@ def parser():
     sub.add_parser("remove").add_argument("id")
     model(cmd("scan", "Import changes only on this device, keeping the daily schedule intact"))
     run = cmd("sync", "Scan registered sources and optionally back up once per 24 hours")
-    run.add_argument("--to", help="Local backup folder or SSH host:/path")
+    run.add_argument("--to", help="Backup folder, sftp://host/path or rsync host:/path")
     run.add_argument(
         "--now", action="store_true", help="Run manually now and restart the daily interval"
     )
@@ -175,14 +175,16 @@ def parser():
     )
     model(run)
     snap = cmd("backup", "Copy the encrypted vault to a local directory or SSH host")
-    snap.add_argument("--to", required=True, help="Local backup folder or SSH host:/path")
+    snap.add_argument(
+        "--to", required=True, help="Backup folder, sftp://host/path or rsync host:/path"
+    )
     snap.add_argument(
         "--check",
         action="store_true",
         help="Verify existing destination objects, including an unchanged backup",
     )
     cmd("snapshots", "List encrypted recovery points").add_argument("source", type=Path)
-    pull = cmd("pull", "Download the encrypted backup folder from SSH")
+    pull = cmd("pull", "Download a backup via SFTP or rsync")
     pull.add_argument("remote")
     pull.add_argument("--out", type=Path, required=True)
     restored = cmd("restore", "Restore and verify a local backup in a new vault")

@@ -16,6 +16,7 @@ from pathlib import Path
 
 from nacl.public import PrivateKey
 
+from . import sftp
 from .common import (
     KeepsError,
     atomic,
@@ -43,12 +44,17 @@ SHELL = (
 
 
 def is_remote(target: str) -> bool:
+    if os.name == "nt" and re.match(r"^[A-Za-z]:[\\/]", target):
+        return False
+    if target.startswith("sftp://"):
+        sftp.parse(target)
+        return True
     if REMOTE.fullmatch(target):
         path = target.split(":", 1)[1]
         if path.startswith("//") or ".." in path.split("/") or path.strip("/.") == "":
             raise KeepsError("Choose a dedicated remote directory.")
         return True
-    if ":" in target and not (os.name == "nt" and re.match(r"^[A-Za-z]:[\\/]", target)):
+    if ":" in target:
         raise KeepsError("Use an SSH alias and an absolute path like storage:/backups.")
     return False
 
@@ -132,25 +138,30 @@ def backup(v: Vault, target: str, *, check=False) -> dict:
                 }
             if linked(v.root / "objects"):
                 raise KeepsError("Invalid object directory.")
-            # Only transmit checked, referenced objects. Never recurse over the user's source tree.
-            with tempfile.TemporaryDirectory(dir=v.root, prefix=".send-") as tmp:
-                working = Path(tmp)
-                objects = private_dir(working / "objects")
-                for ref in v.state["blocks"].values():
-                    src = object_path(v.root, ref)
-                    if not src.is_file():
-                        raise KeepsError("Missing local object.")
-                    dst = object_path(working, ref)
-                    dst.parent.mkdir(mode=0o700, exist_ok=True)
-                    os.link(src, dst) if os.name == "nt" else os.link(
-                        src, dst, follow_symlinks=False
-                    )
-                snapdir = private_dir(working / "snapshots")
-                atomic(snapdir / snapshot, raw)
-                run_rsync(str(objects), location + "/", check)
-                run_rsync(str(snapdir), location + "/", check)
-                connections = 2
-                sent = None
+            if target.startswith("sftp://"):
+                sent = sftp.push(location, v, snapshot, raw, check)
+                connections = 1
+            else:
+                # Only transmit checked, referenced objects. Never recurse over the user's source tree.
+                with tempfile.TemporaryDirectory(dir=v.root, prefix=".send-") as tmp:
+                    working = Path(tmp)
+                    objects = private_dir(working / "objects")
+                    for ref in v.state["blocks"].values():
+                        src = object_path(v.root, ref)
+                        if not src.is_file():
+                            raise KeepsError("Missing local object.")
+                        dst = object_path(working, ref)
+                        dst.parent.mkdir(mode=0o700, exist_ok=True)
+                        if os.name == "nt":
+                            os.link(src, dst)
+                        else:
+                            os.link(src, dst, follow_symlinks=False)
+                    snapdir = private_dir(working / "snapshots")
+                    atomic(snapdir / snapshot, raw)
+                    run_rsync(str(objects), location + "/", check)
+                    run_rsync(str(snapdir), location + "/", check)
+                    connections = 2
+                    sent = None
             changed = True
         else:
             dest = Path(target).expanduser()
@@ -257,5 +268,8 @@ def pull(remote: str, folder: Path):
     if not is_remote(remote):
         raise KeepsError("Supply the remote backup subfolder from the receipt.")
     folder = private_dir(folder, new=True)
-    run_rsync(remote.rstrip("/") + "/", str(folder) + "/")
+    if remote.startswith("sftp://"):
+        sftp.pull(remote, folder)
+    else:
+        run_rsync(remote.rstrip("/") + "/", str(folder) + "/")
     return {"snapshots": len(snapshots(folder))}

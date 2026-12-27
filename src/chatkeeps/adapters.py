@@ -276,6 +276,8 @@ def in_zip(stream: BinaryIO, provider: str) -> Iterator[Thread]:
             path = PurePosixPath(part.filename)
             if (
                 path.is_absolute()
+                or part.orig_filename != part.filename
+                or re.match(r"^[A-Za-z]:", part.filename)
                 or ".." in path.parts
                 or "\\" in part.filename
                 or stat.S_ISLNK(part.external_attr >> 16)

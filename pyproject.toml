@@ -40,7 +40,7 @@ chatkeeps-mcp = "chatkeeps.mcp_server:main"
 packages = ["src/chatkeeps"]
 
 [tool.hatch.build.targets.sdist]
-include = ["src", "tests", "examples", "README.md", "README.zh-CN.md", "LICENSE", "pyproject.toml", "SECURITY.md", "CONTRIBUTING.md", "docs"]
+include = ["src", "tests", "examples", "scripts", "README.md", "README.zh-CN.md", "LICENSE", "pyproject.toml", "SECURITY.md", "CONTRIBUTING.md", "docs"]
 
 [tool.ruff]
 line-length = 100

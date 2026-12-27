@@ -142,15 +142,17 @@ def test_compressed_session():
 
 
 @pytest.mark.parametrize(
-    "member", ["../file.txt", "/file.txt", "parent/../child", "data\\untrusted"]
+    "member", ["C:/data/file", "../file.txt", "/file.txt", "parent/../child", "data\\untrusted"]
 )
 def test_unsafe_zip_names(member):
     f = io.BytesIO()
     with zipfile.ZipFile(f, "w") as z:
         z.writestr("conversations.json", encode([example_chat()]))
-        z.writestr(member, b"unknown file")
+        # The Windows ZIP writer normalizes backslashes. Supply literal archive bytes.
+        z.writestr(member.replace(chr(92), "|"), b"unknown file")
+    raw = f.getvalue().replace(b"data|untrusted", b"data" + bytes([92]) + b"untrusted")
     with pytest.raises(KeepsError):
-        parse(f.getvalue(), "review.zip")
+        parse(raw, "review.zip")
 
 
 def test_failed_import_is_atomic(vault):
