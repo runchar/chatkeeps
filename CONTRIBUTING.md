@@ -11,15 +11,15 @@ Use `chatkeeps demo`, [the generated examples](src/chatkeeps/demo.py) or fixture
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[dev,mcp]'
-ruff check src tests examples
-ruff format --check src tests examples
+python -m pip install -e '.[dev,mcp,sftp,portable]'
+ruff check src tests examples scripts
+ruff format --check src tests examples scripts
 python -m pytest
 chatkeeps demo --check
 python -m build
 ```
 
-Python 3.11 is the compatibility floor. The test suite uses temporary vaults and a real stdio MCP session. The SSH tests substitute a temporary storage directory for the server. A separate test uses the installed rsync executable, when available, to check its directory layout.
+Python 3.11 is the compatibility floor. The suite uses temporary vaults, native stdio and Streamable HTTP MCP sessions, a loopback SFTP server and a simulated ChatGPT client document. The rsync tests substitute a temporary storage directory for the server. CI restores the same fictional backups across all three operating systems. Run `python scripts/portable.py` in a clean checkout to build and exercise a standalone distribution for the current platform. A separate test uses the installed rsync executable, when available, to check its directory layout.
 
 For the browser smoke test install a local copy of Chrome, Node.js and `playwright-core`. The script uses a fresh browser profile, a fictional demo and an isolated private test vault. It covers English and Chinese UI, small screens, importing, approvals, withdrawal and locking. It fails on external page requests.
 

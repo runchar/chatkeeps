@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
+import sys
 import threading
 import time
 import urllib.parse
@@ -61,6 +63,8 @@ def operate(v: Vault, args: dict, *, demo: bool):
             return {
                 **library.stats(v),
                 "demo": demo,
+                "windows": os.name == "nt",
+                "portable": bool(getattr(sys, "frozen", False)),
                 "inbox": queue,
                 "relay": v.state["relay"]["label"]
                 if relay.describe(v)["enabled"] and not demo

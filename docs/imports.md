@@ -68,7 +68,7 @@ chatkeeps evidence MEMORY_ID
 
 ### Optional local classification
 
-On macOS and Linux, supply a trusted local GGUF and a compatible `llama-completion` executable. The prompt uses ChatML formatting. The optional classifier receives prefiltered clauses via standard input and may return a preference, fact, decision or rejection label. Summary text stays tied to the owner's statement.
+On Windows, macOS and Linux, supply a trusted local GGUF and a compatible `llama-completion` executable. The prompt uses ChatML formatting. The optional classifier receives prefiltered clauses through a local owner-only named pipe on Windows or through standard input on macOS and Linux. It may return a preference, fact, decision or rejection label. Summary text stays tied to the owner's statement.
 
 ```sh
 chatkeeps extract --model /models/local.gguf --llama /path/to/llama-completion

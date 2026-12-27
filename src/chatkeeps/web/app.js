@@ -183,6 +183,14 @@ function onTimeout(seconds) {
   clearTimeout(idleTimer);
   idleTimer = setTimeout(() => lock(true), seconds * 1000);
 }
+function commandLine(...examples) {
+  const app = info?.portable
+    ? info.windows
+      ? ".\\chatkeeps.exe"
+      : "./chatkeeps"
+    : "chatkeeps";
+  return examples.map((args) => app + " " + args).join("\n");
+}
 function lock(notify) {
   if (locked) return;
   locked = true;
@@ -197,6 +205,7 @@ function lock(notify) {
       body: '{"op":"lock"}',
       keepalive: true,
     }).catch(() => {});
+  const reopen = commandLine("open");
   token = "";
   info = null;
   query = "";
@@ -214,7 +223,7 @@ function lock(notify) {
         "在终端重新打开，即可开始一次新会话。",
       ),
     ),
-    el("code", "mono", "chatkeeps open"),
+    el("code", "mono", reopen),
   );
   $("#shell").replaceWith(note);
 }
@@ -443,7 +452,7 @@ function importFiles() {
           "演示库会在退出后清除。请先在终端建立私人档案，再导入自己的文件。",
         ),
       ),
-      el("pre", "mono", "chatkeeps init\nchatkeeps open"),
+      el("pre", "mono", commandLine("start")),
       sub(
         t(
           "Choose a strong passphrase. Keep it apart from the backup.",
@@ -1246,7 +1255,7 @@ function clientsPage() {
               "在终端里选一个名称和档案外的私有文件，将打印的配置复制到助手设置。",
             ),
           ),
-          el("pre", "mono", "chatkeeps link studio --out ~/studio.ckclient"),
+          el("pre", "mono", commandLine("link studio --out ~/studio.ckclient")),
           sub(
             t(
               "The default connection is read-only. Add --proposals to let an assistant submit drafts for your review.",
@@ -1254,7 +1263,7 @@ function clientsPage() {
             ),
           ),
           sub(t("Remove access for future reads with", "收回后续访问权限")),
-          el("pre", "mono", "chatkeeps unlink studio"),
+          el("pre", "mono", commandLine("unlink studio")),
         ),
       ),
       panel(
@@ -1266,7 +1275,7 @@ function clientsPage() {
               "为单个接收端导出可读副本。已交给第三方的副本由对应服务管理。",
             ),
           ),
-          el("pre", "mono", "chatkeeps handoff --to studio --out studio.md"),
+          el("pre", "mono", commandLine("handoff --to studio --out studio.md")),
         ),
       ),
     ),
@@ -1338,7 +1347,11 @@ function backupPage() {
           el(
             "pre",
             "mono",
-            "chatkeeps source add chatgpt ~/Exports/ChatGPT\nchatkeeps source add codex ~/.codex/sessions",
+            commandLine(
+              "source add chatgpt ~/Exports/ChatGPT",
+              "source add codex ~/.codex/sessions",
+              "source add claude-code ~/.claude/projects",
+            ),
           ),
         ),
       ),
@@ -1351,14 +1364,26 @@ function backupPage() {
               "把下面的路径换成自己的备份目录。恢复密码需另行保管。",
             ),
           ),
-          el("pre", "mono", "chatkeeps backup --to /path/to/backups"),
-          sub(
-            t(
-              "For a daily batch, keep the following command running. Unchanged batches skip remote connections.",
-              "需要每天处理一次时，保持下面的命令运行。有增量才连接远端。",
+          el(
+            "pre",
+            "mono",
+            commandLine(
+              info.windows
+                ? "backup --to D:/Backups"
+                : "backup --to /path/to/backups",
             ),
           ),
-          el("pre", "mono", "chatkeeps sync --daily --to storage:/backups"),
+          sub(
+            t(
+              "Keep this command running for a daily batch. Unchanged backups skip SSH. A paired inbox is checked once per run.",
+              "保持以下命令运行，每天处理一次。档案没变化时跳过 SSH 备份，已配对的收件箱每轮检查一次。",
+            ),
+          ),
+          el(
+            "pre",
+            "mono",
+            commandLine("sync --daily --to sftp://storage/backups"),
+          ),
         ),
       ),
       panel(
@@ -1373,7 +1398,11 @@ function backupPage() {
           el(
             "pre",
             "mono",
-            "chatkeeps --vault ~/restored restore /path/to/backup/VaultID",
+            commandLine(
+              info.windows
+                ? "--vault ~/restored restore D:/Backups/VaultID"
+                : "--vault ~/restored restore /path/to/backup/VaultID",
+            ),
           ),
         ),
       ),

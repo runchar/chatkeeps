@@ -4,7 +4,7 @@
 
 **A private home for your AI conversations and the memories worth carrying forward.**
 
-[简体中文](README.zh-CN.md) · [Try the demo](#try-it-with-fictional-conversations) · [Import formats](docs/imports.md) · [Backup and recovery](docs/recovery.md) · [MCP](docs/sharing.md) · [Security](SECURITY.md)
+[简体中文](README.zh-CN.md) · [Try the demo](#try-it-with-fictional-conversations) · [Import formats](docs/imports.md) · [Backup and recovery](docs/recovery.md) · [Local MCP](docs/sharing.md) · [ChatGPT & remote MCP](docs/remote.md) · [Security](SECURITY.md)
 
 ChatKeeps keeps an encrypted copy of the files you choose, builds a searchable conversation archive, and suggests memories from your own words. Read the original statement beside each draft. Edit the summary, save it for yourself, or share it with selected assistants.
 
@@ -12,31 +12,43 @@ If a provider shuts down, restore the files on a new computer, read your convers
 
 ![The local review screen with fictional coastal survey conversations, original evidence and a private-by-default sharing selector](docs/images/review.png)
 
+## Download for your computer
+
+[Windows x64](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/ChatKeeps-0.2.0-windows-x64.zip) · [macOS Apple Silicon](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/ChatKeeps-0.2.0-macos-arm64.zip) · [Linux x64](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/ChatKeeps-0.2.0-linux-x64.zip)
+
+Extract the complete folder. Open **Try demo** for fictional data or **Start ChatKeeps** for your own vault. Windows uses a .cmd launcher, macOS a .command file, and Linux a .sh script. The ZIPs include Python, local MCP, SFTP, the remote receiver and bilingual guides. [Platform details, verification and source installs](docs/platforms.md) · [Checksums](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/SHA256SUMS)
+
+## Capture new preferences during a ChatGPT conversation
+
+Open **Assistants → Connect ChatGPT**, pair your own HTTPS receiver, and authorize it in a supported ChatGPT workspace. Ask ChatGPT to propose new preferences and decisions during that conversation. **Collect proposals** brings short summaries into your private review queue. Daily sync can collect them for you.
+
+Each tool invocation sends one summary. The remote tool has submission access only. Keep full web transcripts and attachments via official exports. [Connect from a web chat](docs/remote.md) · [Deploy on a small server](docs/deploy/README.md)
+
 ## Try it with fictional conversations
 
 With [uv](https://docs.astral.sh/uv/guides/tools/) and Git, run one command.
 
 ```sh
-uvx --from 'git+https://github.com/runchar/chatkeeps.git@v0.1.0' chatkeeps demo
+uvx --from 'git+https://github.com/runchar/chatkeeps.git@v0.2.0' chatkeeps demo
 ```
 
 The demo opens a temporary archive in your browser. Try editing a draft, choosing the fictional **studio** client, and withdrawing the memory. Personal file imports are disabled in the demo. For a terminal-only recovery exercise, add `--check`.
 
 ## Create your archive
 
-Use Python 3.11 or newer. These commands use a macOS or Linux shell.
+For a source installation, use Python 3.11 or newer. See [PowerShell commands](docs/platforms.md#windows) for Windows. On macOS and Linux use the following commands.
 
 ```sh
-git clone --branch v0.1.0 --depth 1 https://github.com/runchar/chatkeeps.git
+git clone --branch v0.2.0 --depth 1 https://github.com/runchar/chatkeeps.git
 cd chatkeeps
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install '.[mcp]'
+python -m pip install '.[mcp,sftp]'
 chatkeeps init
 chatkeeps open
 ```
 
-Choose a unique passphrase and save it separately from your backups. **Recovery requires the passphrase.** The default vault is `~/.local/share/chatkeeps`. Set `CHATKEEPS_HOME` to choose another location before initializing. Install with `python -m pip install .` for the archive and review UI alone.
+Choose a unique passphrase and save it separately from your backups. **Recovery requires the passphrase.** The default vault is `%LOCALAPPDATA%\ChatKeeps\Vault` on Windows and `~/.local/share/chatkeeps` on macOS and Linux. Set `CHATKEEPS_HOME` to choose another location before initializing. Install with `python -m pip install .` for the archive and review UI alone.
 
 The review app binds to loopback, uses bundled assets, and locks after 15 minutes of inactivity. Click **Import** and select an export, or use the CLI.
 
@@ -48,7 +60,7 @@ The review app binds to loopback, uses bundled assets, and locks after 15 minute
 | Another chat tool | [Generic conversation JSON](examples/conversation.json) or JSONL |
 | Previously saved preferences | [Memory list](examples/memories.json) imported as private drafts |
 
-Web chats enter the archive when you supply a fresh export. Local log folders can be scanned automatically. ChatKeeps works without provider credentials, a paid API, or a hosted database. See [source selection and extraction](docs/imports.md).
+A new web export updates the full archive independently of submitted summaries. Local log folders can be scanned automatically. ChatKeeps works without provider credentials, a paid API, or a hosted database. See [source selection and extraction](docs/imports.md).
 
 ## Keep the original, share the summary
 
@@ -76,11 +88,11 @@ chatkeeps sync --to /path/to/backup
 Choose only the directories you use. To send encrypted snapshots to an existing SSH storage account, first configure a trusted host alias and an existing backup directory.
 
 ```sh
-chatkeeps sync --now --to storage:/backups
-chatkeeps sync --daily --to storage:/backups
+chatkeeps sync --now --to sftp://storage/backups
+chatkeeps sync --daily --to sftp://storage/backups
 ```
 
-A regular sync runs at most once per 24 hours per vault. `--daily` keeps a foreground process asleep between runs. `--now` starts an explicit manual run. An unchanged remote backup with a matching receipt opens **zero SSH connections**. A changed backup uses two rsync transfers, first the encrypted objects and then the recovery point. Each new recovery point includes a full encrypted catalog. The server only needs SSH, rsync and storage.
+A regular sync runs at most once per 24 hours per vault. `--daily` keeps a foreground process asleep between runs. `--now` starts an explicit manual run. An unchanged remote backup with a matching receipt opens **zero SSH connections**. A changed backup uses one SFTP connection, publishing the encrypted objects before the recovery point. The optional rsync transport uses two transfers. Each recovery point includes a full encrypted catalog. A paired HTTPS inbox adds one check per sync and a receipt when it delivers items.
 
 ## Take it with you
 

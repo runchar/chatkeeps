@@ -41,3 +41,11 @@ Optional proposals use a client-authenticated packet inside a [sealed box](https
 Owner operations take a per-vault file lock and reload the current header. The writer stores new immutable objects first and replaces the complete header atomically in the same directory. Readers observe the previous or the next committed header. Abrupt power loss may leave unreferenced objects. Remote backups enumerate referenced objects only.
 
 A backup sends the selected objects before publishing its snapshot. A restore uses a staging directory on the destination filesystem, verifies the recovered archive, clears active links and source registrations, rotates the proposal key and assigns a fresh vault ID. The result can start a new backup history without overwriting a previous timeline.
+
+## Remote MCP inbox
+
+An optional `relay` entry in the encrypted catalog holds the endpoint, receiver ID, source label, owner decryption key, collection token and device settings. A restore clears the setup folder path and pauses collection. Older format-1 archives can be opened directly.
+
+The server's `chatkeeps-relay/1` configuration holds the receiving public key, endpoint, random ID and distinct SHA-256 hashes of two random 36-byte credentials. Each file named `<id>.pending` is a PyNaCl sealed box containing JSON fields `receiver`, `id`, `created` and `draft`. A draft contains only text, kind and an optional project label. The server uses POST on the configured MCP path for proposal submission. Owner collection and receipts use a separate POST route at that path plus `/inbox`. The owner decrypts, checks the receiver and packet IDs, validates the fields and saves pending items before acknowledging delivery.
+
+The optional OAuth worker stores a bounded list of token hashes and expiry times in `.grants`. Credential rotation changes the grant generation. Short-lived consent and code state exists only in worker memory. [Operations and deployment](deploy/README.md)

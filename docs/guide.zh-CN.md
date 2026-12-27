@@ -15,7 +15,7 @@ chatkeeps import --provider generic examples/conversation.json
 chatkeeps import --provider memories examples/memories.json
 ```
 
-网页端对话以导出文件为准。每次拿到新导出包后放进已登记目录，下一轮同步会自动识别增量。Codex 和 Claude Code 可以直接读本地会话日志。
+ChatGPT 的新偏好可以在[已接入的网页会话里直接送审](remote.zh-CN.md)，完整网页对话以导出文件为准。每次拿到新导出包后放进已登记目录，下一轮同步会自动识别增量。Codex 和 Claude Code 可以直接读本地会话日志。
 
 ChatGPT 默认索引当前分支。分支关系异常时，文件会保留为仅归档资料。系统提示、工具返回和助手回复不会成为本人偏好候选。识别为临时、群聊、禁止记忆或子代理的内容也会跳过提取。导入选项 `--archive-only` 可以推迟本次提取。随后运行 `chatkeeps extract` 会重新检查允许提取的对话。
 
@@ -66,28 +66,28 @@ chatkeeps status
 
 `scan` 只整理本机。运行 `chatkeeps source remove SOURCE_ID` 会停止扫描该来源，已保存的历史继续保留。
 
-使用自己的服务器时，提前建立可写目录，配置 SSH 别名，独立核对主机指纹，确保两端都装有 rsync。下面的 `storage:/backups` 仅为路径示例。也可以直接使用外接硬盘目录。
+Windows、macOS 和 Linux 便携版都内置 SFTP。使用自己的服务器时，提前建立可写目录，配置 SSH 密钥，并独立核对主机指纹，把可信主机写入 `~/.ssh/known_hosts`。下面的 `sftp://storage/backups` 仅为路径示例。也可以直接使用外接硬盘目录。
 
 | 需要 | 命令 |
 | --- | --- |
-| 立即扫描并备份 | `chatkeeps sync --now --to storage:/backups` |
-| 到期时处理一次 | `chatkeeps sync --to storage:/backups` |
-| 前台每天处理一次 | `chatkeeps sync --daily --to storage:/backups` |
-| 直接备份已提交档案 | `chatkeeps backup --to storage:/backups` |
-| 主动核验目标 | `chatkeeps backup --check --to storage:/backups` |
+| 立即扫描并备份 | `chatkeeps sync --now --to sftp://storage/backups` |
+| 到期时处理一次 | `chatkeeps sync --to sftp://storage/backups` |
+| 前台每天处理一次 | `chatkeeps sync --daily --to sftp://storage/backups` |
+| 直接备份已提交档案 | `chatkeeps backup --to sftp://storage/backups` |
+| 主动核验目标 | `chatkeeps backup --check --to sftp://storage/backups` |
 
 普通同步间隔按档案计算。每次尝试开始时预留 24 小时，失败后也会等到下次。手动重试用 `--now`。前台模式在两次运行间休眠，关闭进程或重启电脑后需要重新启动。运行期间解锁密钥留在进程内存里。
 
-文件大小、时间和文件标识保持一致时，跳过内容读取。远端上次传输成功且当前档案头一致时，SSH 连接数为零。有变化时执行两次 rsync，先传缺少的数据块，再传完整加密索引。每个恢复点都会占用一份索引空间。大 ZIP 重新打包后会产生较多变化块。
+文件大小、时间和文件标识保持一致时，跳过内容读取。远端上次传输成功且当前档案头一致时，SSH 连接数为零。有变化时用一次 SFTP 连接先传缺少的数据块，再传完整加密索引。已有 rsync 环境也可以使用 `storage:/backups` 格式，分两次传输。已配对的 MCP 收件箱每轮单独检查一次。每个恢复点都会占用一份索引空间。大 ZIP 重新打包后会产生较多变化块。
 
-普通回执只说明上次发送成功。服务器迁移或存储异常后，用 `--check` 核验，并在新目录做一次实际恢复。已有文件损坏时，远端校验可能使用经本机验证的内容修复远端副本。保留独立的第二份备份。
+普通回执只说明上次发送成功。服务器迁移或存储异常后，用 `--check` 核验，并在新目录做一次实际恢复。SFTP 校验遇到冲突时保留原副本并停止，rsync 校验可用本机数据修复远端副本。保留独立的第二份备份。
 
 ## 4. 在新电脑上恢复
 
 保存首次备份回执中的 `location` 和最近一次的 `snapshot`，原密码单独存放。将示例里的 `VAULT_ID` 替换为回执中的随机目录名。下载目录和恢复目录都要使用新路径。
 
 ```sh
-chatkeeps pull storage:/backups/VAULT_ID --out ~/downloaded-archive
+chatkeeps pull sftp://storage/backups/VAULT_ID --out ~/downloaded-archive
 chatkeeps snapshots ~/downloaded-archive
 chatkeeps --vault ~/restored-archive restore ~/downloaded-archive
 chatkeeps --vault ~/restored-archive verify
@@ -95,16 +95,16 @@ chatkeeps --vault ~/restored-archive status
 chatkeeps --vault ~/restored-archive open --lang zh
 ```
 
-从硬盘恢复时，直接指定含有 `objects` 和 `snapshots` 的备份子目录。默认选取最高修订版本。恢复旧版本时，在 `restore` 命令后加 `--snapshot 文件名.ck`。恢复会校验块内容和索引，使用新的备份目录标识，清空活动来源和旧客户端授权。重新接入前检查原来选为「全部已授权助手」的条目。
+从硬盘恢复时，直接指定含有 `objects` 和 `snapshots` 的备份子目录。默认选取最高修订版本。恢复旧版本时，在 `restore` 命令后加 `--snapshot 文件名.ck`。恢复会校验块内容和索引，使用新的备份目录标识，清空活动来源和旧客户端授权，远程收件箱从暂停状态开始。重新接入前检查原来选为「全部已授权助手」的条目。
 
 ## 5. 给未来留一份可离线使用的工具
 
-从[版本发布页](https://github.com/runchar/chatkeeps/releases/tag/v0.1.0)保存 wheel、校验清单和源码。先核对安装包的 SHA-256。用与恢复环境相同的操作系统、处理器架构及 Python 版本提前下载依赖。
+从[版本发布页](https://github.com/runchar/chatkeeps/releases/tag/v0.2.0)保存对应系统的便携包、校验清单和源码。便携包解压后可以直接执行 `demo --check`。选择 Python 恢复环境时，另存 wheel。先核对安装包的 SHA-256。用与恢复环境相同的操作系统、处理器架构及 Python 版本提前下载依赖。
 
 ```sh
-python3 -m pip download --only-binary=:all: --dest ./wheelhouse ./chatkeeps-0.1.0-py3-none-any.whl
+python3 -m pip download --only-binary=:all: --dest ./wheelhouse ./chatkeeps-0.2.0-py3-none-any.whl
 python3 -m venv ./recovery-env
-./recovery-env/bin/python -m pip install --no-index --find-links ./wheelhouse chatkeeps==0.1.0
+./recovery-env/bin/python -m pip install --no-index --find-links ./wheelhouse chatkeeps==0.2.0
 ./recovery-env/bin/chatkeeps demo --check
 ```
 

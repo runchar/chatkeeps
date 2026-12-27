@@ -2,11 +2,11 @@
 
 [Home](../README.md) · [Security model](../SECURITY.md) · [中文指南](guide.zh-CN.md)
 
-Each client gets its own local file and a separately encrypted view of the vault. The owner app and assistant can run independently. Only the owner app opens the full archive.
+For ChatGPT on the web, use the [submission-only remote inbox](remote.md). This page covers local stdio clients. Each client gets its own local file and a separately encrypted view of the vault. The owner app and assistant can run independently. Only the owner app opens the full archive.
 
 ## Issue an access file
 
-Install the MCP extra in a stable Python environment and choose a unique label per client. Keep the file in a private folder outside the vault.
+Use the [portable build](platforms.md) or install the MCP extra in a stable Python environment and choose a unique label per client. Keep the file in a private folder outside the vault.
 
 ```sh
 chatkeeps link editor --out ~/.config/chatkeeps/editor.ckclient
@@ -14,7 +14,7 @@ chatkeeps link research --out ~/.config/chatkeeps/research.ckclient --proposals
 chatkeeps mcp-config ~/.config/chatkeeps/editor.ckclient
 ```
 
-The printed JSON contains the local interpreter and file path. Merge the `chatkeeps` entry into the client's existing `mcpServers` map. Preserve other entries. For clients with separate command and arguments fields, copy those values directly. Restart the client after updating its configuration. See the [MCP local server guide](https://modelcontextprotocol.io/docs/develop/connect-local-servers).
+The printed JSON contains the executable path and arguments. A portable build calls `chatkeeps mcp --client FILE` through its own executable. Keep the complete folder in a stable location. Merge the `chatkeeps` entry into the client's existing `mcpServers` map. Preserve other entries. For clients with separate command and arguments fields, copy those values directly. Restart the client after updating its configuration. See the [MCP local server guide](https://modelcontextprotocol.io/docs/develop/connect-local-servers).
 
 For a TOML client, use the absolute paths shown in your own generated configuration.
 
