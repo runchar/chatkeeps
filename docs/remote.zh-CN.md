@@ -76,3 +76,5 @@ chatkeeps sync --daily
 ## 兼容其他客户端
 
 支持 Bearer 凭据的远程 MCP 客户端可以连接相同地址，在其安全凭据字段填入 `submit.ckkey` 的内容。运行 `chatkeeps relay plugin --out ./ChatKeeps.zip` 可生成使用 Bearer 认证的私人插件包。提交端只需要这一个密钥。多人、多账号需要隔离时，请为每个独立所有者配置不同收件箱。
+
+需要严格匹配 [Agent Plugins 通用 MCP 格式](https://agent-plugins.org/schemas/1.0.0/mcp.schema.json)时，执行 `chatkeeps relay plugin --standard --out ./Standard.zip`。生成的服务条目只含传输方式和地址，凭据在客户端的安全设置中单独填写。ChatGPT 专用包按 [OpenAI 插件规范](https://developers.openai.com/plugins/build/plugins)声明认证端点和 CIMD。

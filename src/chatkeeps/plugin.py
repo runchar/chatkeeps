@@ -42,7 +42,9 @@ POLICY = """policy:
 """
 
 
-def package(url: str, destination: Path, *, chatgpt_oauth=False) -> dict:
+def package(url: str, destination: Path, *, chatgpt_oauth=False, standard=False) -> dict:
+    if standard and chatgpt_oauth:
+        raise KeepsError("Choose the standard or the ChatGPT package format.")
     if endpoint(url).scheme != "https":
         raise KeepsError("A private plugin needs a public HTTPS endpoint.")
     if destination.suffix.lower() != ".zip":
@@ -80,6 +82,8 @@ def package(url: str, destination: Path, *, chatgpt_oauth=False) -> dict:
         {
             "type": "oauth",
             "client": {"mode": "cimd"},
+            "authorizationUrl": url + "/auth/authorize",
+            "tokenUrl": url + "/auth/token",
             "baseScopes": ["chatkeeps.propose"],
             "defaultScopes": ["chatkeeps.propose", "offline_access"],
         }
@@ -96,6 +100,10 @@ def package(url: str, destination: Path, *, chatgpt_oauth=False) -> dict:
             }
         },
     }
+    if standard:
+        # Agent Plugins 1.0.0 accepts only transport fields on a remote
+        # server. OpenAI consumes the additional auth settings above.
+        del mcp["mcpServers"]["chatkeeps"]["extensions"]
     logo = files("chatkeeps").joinpath("web/mark.svg").read_bytes()
     logo = logo.replace(b"<svg ", b'<svg width="96" height="96" ', 1)
     payload = io.BytesIO()
@@ -112,7 +120,11 @@ def package(url: str, destination: Path, *, chatgpt_oauth=False) -> dict:
     return {
         "plugin": str(destination.expanduser().absolute()),
         "url": url,
-        "auth": "ChatGPT OAuth with PKCE"
-        if chatgpt_oauth
-        else "Bearer key supplied separately through connection settings",
+        "auth": (
+            "Configure Bearer credentials separately in the MCP client"
+            if standard
+            else "ChatGPT OAuth with PKCE"
+            if chatgpt_oauth
+            else "Bearer key supplied separately through connection settings"
+        ),
     }

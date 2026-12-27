@@ -208,8 +208,14 @@ def parser():
     )
     bundle = operations.add_parser("plugin", help="Build a private plugin ZIP for your endpoint")
     bundle.add_argument("--out", required=True, type=Path)
-    bundle.add_argument(
+    mode = bundle.add_mutually_exclusive_group()
+    mode.add_argument(
         "--chatgpt-oauth", action="store_true", help="Use your receiver's ChatGPT OAuth sign-in"
+    )
+    mode.add_argument(
+        "--standard",
+        action="store_true",
+        help="Use standard MCP transport fields and set credentials in the client",
     )
     serve = operations.add_parser("serve", help="Run the vault-free loopback receiver behind HTTPS")
     serve.add_argument("--config", type=Path, required=True, help="Path to receiver.json")
@@ -350,7 +356,12 @@ def run(args):
                 from .plugin import package
 
                 separate(args.out, v.root)
-                return package(relay.active(v)["url"], args.out, chatgpt_oauth=args.chatgpt_oauth)
+                return package(
+                    relay.active(v)["url"],
+                    args.out,
+                    chatgpt_oauth=args.chatgpt_oauth,
+                    standard=args.standard,
+                )
             return relay.describe(v)
     if action == "open":
         from .webapp import serve

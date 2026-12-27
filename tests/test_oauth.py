@@ -319,6 +319,8 @@ def test_plugin_oauth(tmp_path):
         auth = entry["extensions"]["com.openai"]["auth"]
         assert auth["type"] == "oauth" and auth["client"] == {"mode": "cimd"}
         assert auth["baseScopes"] == [oauth.SCOPE]
+        assert auth["authorizationUrl"] == ISSUER + "/authorize"
+        assert auth["tokenUrl"] == ISSUER + "/token"
     _, cfg, _ = relay.pair("http://127.0.0.1/mcp", "test")
     with pytest.raises(KeepsError):
         oauth.ChatGPT(cfg, tmp_path)

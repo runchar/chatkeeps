@@ -367,3 +367,14 @@ def test_desktop_pairing_never_returns_credentials(vault):
             assert secret not in str(metadata) + str(result)
     with pytest.raises(KeepsError):
         webapp.operate(vault, args, demo=False)
+
+
+def test_standard_mcp_package(tmp_path):
+    url = "https://example.org/chatkeeps/mcp"
+    path = tmp_path / "standard.zip"
+    plugin.package(url, path, standard=True)
+    with zipfile.ZipFile(path) as bundle:
+        config = json.loads(bundle.read("chatkeeps/mcp.json"))
+        assert config["mcpServers"] == {"chatkeeps": {"type": "streamable-http", "url": url}}
+    with pytest.raises(KeepsError):
+        plugin.package(url, path, standard=True, chatgpt_oauth=True)
