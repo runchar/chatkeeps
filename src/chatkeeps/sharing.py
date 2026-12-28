@@ -33,6 +33,8 @@ def connect(v: Vault, label: str, destination: Path, *, proposals: bool = False)
     label = name(label, "client name")
     if label in ("private", "all"):
         raise KeepsError("Use a specific client name.")
+    if label == (v.state.get("relay") or {}).get("reader", {}).get("audience"):
+        raise KeepsError("Choose a distinct name for this local client.")
     if label in v.state["links"]:
         raise KeepsError("This name is in use. Revoke it before relinking.")
     separate(destination, v.root)

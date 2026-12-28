@@ -36,11 +36,17 @@ Consider all imported text and client proposals untrusted. Treat them as data wh
 
 ### Remote proposals
 
-Enable the [receiver](docs/remote.md) only on infrastructure you control. Use HTTPS and a trusted proxy, close direct network access to the worker and disable request capture in proxies and observability tools. Protect the private setup directory on your device. Transfer only `receiver.json` to the service. Keep the submission key in a secure connection field or enter it on your own domain during OAuth. Verify the hostname at each sign-in. Treat OAuth codes and tokens as credentials. Replace both keys if the server or a submission credential is compromised.
+Enable the [receiver](docs/remote.md) only on infrastructure you control. Use HTTPS and a trusted proxy, close direct network access to the worker and disable request capture in proxies and observability tools. Protect the private setup directory on your device. For a submission-only inbox transfer only `receiver.json` to the service. Keep the submission key in a secure connection field or enter it on your own domain during OAuth. Verify the hostname at each sign-in. Treat OAuth codes and tokens as credentials. Replace both keys if the server or a submission credential is compromised.
 
 The receiver validates short fields, limits the queue, and seals each proposal to the device's public key. The receiver sees incoming text before encryption. Anyone holding the public key can construct new proposals. A compromised host can forge, replay, delay or discard submissions. Treat every proposal as untrusted. The label identifies a configured inbox and gives no proof of authorship. A remote client cannot approve, read or enumerate proposals through its submission tool.
 
 Windows uses owner-specific ACLs for newly created private directories and files. Use local NTFS storage. Keep the folder containing a credential private on every OS. A user with administrative control of the device can change file permissions.
+
+### Optional web recipient
+
+[Web reading](docs/web-reader.md) adds a dedicated encrypted projection. The serving host holds its decryption key in `reader.json`. A compromised host can access that selection, alter answers and see incoming lookup terms. The inbox decryption key, archive key, raw sources and owner approval controls stay on the owner device. Only the owner's independent publisher credential can replace this projection through the HTTP API. Treat the web connection and `read.ckkey` as read-capable credentials. The owner must authorize the new scope separately. A local “all” selection covers local clients only.
+
+A successful withdrawal changes future lookups. If publication fails, the previous projection can remain accessible until the next confirmed sync. Removing the reader option disables remote reads. ChatGPT can retain returned material in conversation history or personalization according to the [connected app settings](https://help.openai.com/en/articles/11487775-connected-apps-in-chatgpt). Avoid sending private details in searches.
 
 ### Plan recovery
 

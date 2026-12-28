@@ -2,7 +2,7 @@
 
 [Home](../README.md) · [Security model](../SECURITY.md) · [中文指南](guide.zh-CN.md)
 
-For ChatGPT on the web, use the [submission-only remote inbox](remote.md). This page covers local stdio clients. Each client gets its own local file and a separately encrypted view of the vault. The owner app and assistant can run independently. Only the owner app opens the full archive.
+For ChatGPT on the web, use the [remote inbox](remote.md) and optionally [enable reading selected summaries](web-reader.md). This page covers local stdio clients. Each client gets its own local file and a separately encrypted view of the vault. The owner app and assistant can run independently. Only the owner app opens the full archive.
 
 ## Issue an access file
 

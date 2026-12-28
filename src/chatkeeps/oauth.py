@@ -27,6 +27,7 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .common import KeepsError, atomic, checked_bytes, digest, encode
+from .web_reader import SCOPE as READ
 
 CLIENT = "https://chatgpt.com/oauth/client.json"
 CALLBACK = "https://chatgpt.com/connector_platform_oauth_redirect"
@@ -107,9 +108,11 @@ def validate_document(doc):
 
 
 class ChatGPT:
-    """One loopback worker, one pinned client, one resource, one write-only scope."""
+    """One loopback worker, one pinned client, one resource, explicit per-tool authorization."""
 
-    def __init__(self, cfg: dict, directory: Path):
+    def __init__(self, cfg: dict, directory: Path, reader=None):
+        self.reader = reader
+        self.supported = [SCOPE, READ, "offline_access"] if reader else SCOPES
         self.resource = cfg["url"]
         url = urlsplit(self.resource)
         if url.scheme != "https":
@@ -120,6 +123,10 @@ class ChatGPT:
         self.prm = "/.well-known/oauth-protected-resource" + url.path
         self.asm = "/.well-known/oauth-authorization-server" + self.base
         self.challenge = f'Bearer resource_metadata="{self.origin}{self.prm}", scope="{SCOPE}"'
+        if reader:
+            self.challenge = (
+                f'Bearer resource_metadata="{self.origin}{self.prm}", scope="{SCOPE} {READ}"'
+            )
         self.submit_hash = cfg["submit_hash"]
         self.grant_file = directory / ".grants"
         self.generation = fingerprint(self.submit_hash + self.resource)
@@ -155,11 +162,16 @@ class ChatGPT:
                     any(not re.fullmatch("[0-9a-f]{64}", row[k]) for k in ("access", "refresh"))
                     or any(type(row[k]) is not int for k in ("expires", "until"))
                     or not isinstance(row["scopes"], list)
-                    or SCOPE not in row["scopes"]
-                    or not set(row["scopes"]).issubset(SCOPES)
+                    or not {SCOPE, READ}.intersection(row["scopes"])
+                    or not set(row["scopes"]).issubset([*SCOPES, READ])
                 ):
                     raise ValueError
-            return rows
+            return [
+                row
+                for row in rows
+                if READ not in row["scopes"]
+                or (self.reader and row.get("reader") == self.reader.consent_hash)
+            ]
         except (TypeError, KeyError, ValueError, OSError) as exc:
             raise KeepsError("Check the receiver's OAuth grants file.") from exc
 
@@ -176,6 +188,7 @@ class ChatGPT:
                 self.client = None
                 try:
                     self.client = validate_document(await client_document())
+                    self.client.scope = " ".join(self.supported)
                 except (OSError, ValueError, TypeError, RecursionError, httpx.HTTPError):
                     return None
                 self.next_check = time.monotonic() + 86400
@@ -191,7 +204,10 @@ class ChatGPT:
             or len(params.state) > 2048
         ):
             raise AuthorizeError("invalid_request")
-        if params.scopes is not None and SCOPE not in params.scopes:
+        if params.scopes is not None and (
+            not set(params.scopes).intersection((SCOPE, READ))
+            or not set(params.scopes).issubset(self.supported)
+        ):
             raise AuthorizeError("invalid_scope")
         self.flows = {k: v for k, v in self.flows.items() if v[0] > time.time()}
         if len(self.flows) >= MAX_FLOWS:
@@ -223,7 +239,8 @@ class ChatGPT:
         # A browser sends Origin: null for a form under no-referrer. Preserve
         # the HTTPS origin for the CSRF check without exposing query parameters.
         response = HTMLResponse(
-            consent_form(self.base, csrf), headers=SECURITY | {"Referrer-Policy": "strict-origin"}
+            consent_form(self.base, csrf, self.flows[fingerprint(ticket)][2].scopes or [SCOPE]),
+            headers=SECURITY | {"Referrer-Policy": "strict-origin"},
         )
         response.set_cookie(
             COOKIE, ticket, max_age=300, httponly=True, secure=True, samesite="lax", path="/"
@@ -245,12 +262,12 @@ class ChatGPT:
         params = flow[2]
         result = {"state": params.state, "iss": self.issuer}
         if fields.get("choice") == "allow":
-            if not secrets.compare_digest(
-                fingerprint(fields.get("key", "").strip()), self.submit_hash
-            ):
+            reading = READ in (params.scopes or [])
+            expected = self.reader.consent_hash if reading else self.submit_hash
+            if not secrets.compare_digest(fingerprint(fields.get("key", "").strip()), expected):
                 return HTMLResponse(
-                    "<h1>ChatKeeps</h1><p>Check the submission key and reconnect from ChatGPT.</p>"
-                    "<p>请核对提交密钥，然后回到 ChatGPT 重新连接。</p>",
+                    "<h1>ChatKeeps</h1><p>Check the requested connection key and reconnect from ChatGPT.</p>"
+                    "<p>请核对本次授权所需的口令，然后回到 ChatGPT 重新连接。</p>",
                     status_code=403,
                     headers=SECURITY,
                 )
@@ -324,7 +341,11 @@ class ChatGPT:
         return self.issue(scopes, row)
 
     def issue(self, scopes, previous=None):
-        if SCOPE not in scopes or not set(scopes).issubset(SCOPES):
+        if (
+            not set(scopes).intersection((SCOPE, READ))
+            or not set(scopes).issubset(self.supported)
+            or (previous and not set(scopes).issubset(previous["scopes"]))
+        ):
             raise TokenError("invalid_scope")
         now = int(time.time())
         access = token()
@@ -336,6 +357,8 @@ class ChatGPT:
             "until": now + (MONTH if refresh else LIFETIME),
             "scopes": scopes,
         }
+        if READ in scopes:
+            row["reader"] = self.reader.consent_hash
         rows = [r for r in self.grants if r is not previous and r["until"] > now]
         self.save((rows + [row])[-MAX_GRANTS:])
         return OAuthToken(
@@ -360,7 +383,7 @@ class ChatGPT:
             "grant_types_supported": ["authorization_code", "refresh_token"],
             "response_types_supported": ["code"],
             "code_challenge_methods_supported": ["S256"],
-            "scopes_supported": SCOPES,
+            "scopes_supported": self.supported,
         }
 
     async def handle(self, request: Request):
@@ -374,7 +397,7 @@ class ChatGPT:
                     "resource_name": "ChatKeeps",
                     "authorization_servers": [self.issuer],
                     "bearer_methods_supported": ["header"],
-                    "scopes_supported": SCOPES,
+                    "scopes_supported": self.supported,
                 }
             )
         if path.endswith("/authorize"):
@@ -418,7 +441,25 @@ class ChatGPT:
         return await TokenHandler(self, self.authenticator).handle(request)
 
 
-def consent_form(base, csrf):
+def consent_form(base, csrf, scopes=None):
+    scopes = scopes or [SCOPE]
+    if READ in scopes:
+        heading = "读取已批准的摘要" + ("并提交候选" if SCOPE in scopes else "")
+        label = "Reading key · 网页读取口令"
+        filename = "read.ckkey"
+        en = "Read summaries explicitly shared with ChatGPT" + (
+            " and submit proposals for review." if SCOPE in scopes else "."
+        )
+        zh = "只读取你在设备上勾选给 ChatGPT 网页版的记忆。对话原文和审批权限留在你的设备。"
+    else:
+        heading = "提交候选"
+        label = "Submission key · 提交密钥"
+        filename = "submit.ckkey"
+        en = "ChatGPT can send short memory proposals for your review. Reading your archive and approving items stay on your device."
+        zh = "只授权 ChatGPT 发送简短的记忆候选。原文查看、审批和共享范围由你在本机管理。"
+    if "offline_access" in scopes:
+        zh += "允许自动续期。"
+
     # Both template arguments are generated or constrained to simple path characters.
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>ChatKeeps</title>
@@ -427,12 +468,12 @@ main{{border:1px solid #d7dfd8;background:white;border-radius:18px;padding:clamp
 h1{{font-size:1.48em;line-height:1.25}}b{{color:#15574e}}input,button{{padding:12px;border:1px solid #b6c7bd;border-radius:9px;font:inherit}}
 input{{width:100%;box-sizing:border-box;margin:6px 0 18px}}button{{background:#154e45;color:white;cursor:pointer}}
 button+button{{background:white;color:#154e45;margin:8px 0}}small{{display:block;color:#50625d}}</style>
-<main><b>ChatKeeps</b><h1>Connect ChatGPT<br>授权 ChatGPT 提交候选</h1>
-<p>ChatGPT can send short memory proposals for your review. Reading your archive and approving items stay on your device.</p>
-<p lang="zh">只授权 ChatGPT 发送简短的记忆候选。原文查看、审批和共享范围由你在本机管理。</p>
+<main><b>ChatKeeps</b><h1>Connect ChatGPT<br>授权 ChatGPT {heading}</h1>
+<p>{en}</p>
+<p lang="zh">{zh}</p>
 <form action="{base}/consent" method="post" autocomplete="off">
 <input type="hidden" name="csrf" value="{csrf}">
-<label>Submission key · 提交密钥<small>submit.ckkey</small>
+<label>{label}<small>{filename}</small>
 <input required type="password" pattern="[a-zA-Z0-9_\\-]{{48}}" name="key" autocomplete="off"></label>
 <button name="choice" value="allow">Connect · 授权</button>
 <button name="choice" value="cancel" formnovalidate>Cancel · 取消</button>

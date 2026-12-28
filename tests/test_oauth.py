@@ -88,8 +88,10 @@ async def start(client, params):
     return re.search(r'name="csrf" value="([A-Za-z0-9_-]+)"', reply.text)[1]
 
 
-async def authorize(client, key, *, offline=True):
+async def authorize(client, key, *, offline=True, scopes=None):
     verifier, params = begin()
+    if scopes:
+        params["scope"] = " ".join(scopes)
     if not offline:
         params["scope"] = oauth.SCOPE
     csrf = await start(client, params)
@@ -324,3 +326,162 @@ def test_plugin_oauth(tmp_path):
     _, cfg, _ = relay.pair("http://127.0.0.1/mcp", "test")
     with pytest.raises(KeepsError):
         oauth.ChatGPT(cfg, tmp_path)
+
+
+def test_per_tool_read_consent_and_projection(tmp_path, monkeypatch):
+    from mcp import ClientSession
+    from mcp.client.streamable_http import streamable_http_client
+
+    from chatkeeps import web_reader as web
+
+    owner, cfg, submit = relay.pair(MCP, "ChatGPT")
+    profile, config, consent = web.pairing(owner["id"])
+    receiver, reader = tmp_path / "receiver.json", tmp_path / "reader.json"
+    receiver.write_bytes(encode(cfg))
+    reader.write_bytes(encode(config))
+
+    async def fetch():
+        return DOC
+
+    monkeypatch.setattr(oauth, "client_document", fetch)
+
+    def app():
+        return relay_server.application(
+            receiver, tmp_path / "state", chatgpt_oauth=True, reader_config=reader
+        )
+
+    @asynccontextmanager
+    async def session():
+        server = app()
+        async with (
+            server.app.router.lifespan_context(server.app),
+            httpx.AsyncClient(
+                base_url=HOST, transport=httpx.ASGITransport(app=server), follow_redirects=False
+            ) as client,
+        ):
+            yield client
+
+    @asynccontextmanager
+    async def tools(client, key):
+        client.headers.update(bearer(key))
+        try:
+            async with (
+                streamable_http_client(MCP, http_client=client) as (r, w, _),
+                ClientSession(r, w) as mcp,
+            ):
+                await mcp.initialize()
+                yield mcp
+        finally:
+            client.headers.pop("authorization")
+
+    row = {
+        "text": "End a caption with the indigo stamp.",
+        "project": "Violet",
+        "kind": "preference",
+    }
+    first = web.packet(owner["id"], profile["key"], 1, [row])
+    second = web.packet(owner["id"], profile["key"], 2, [])
+
+    async def run():
+        async with session() as client:
+
+            async def auth(key, scopes):
+                params = await authorize(client, key, scopes=scopes)
+                response = await client.post(ISSUER + "/token", data=params)
+                assert response.status_code == 200
+                return response.json()
+
+            async def send(key, body):
+                return await client.post(
+                    MCP + "/publish",
+                    content=body,
+                    headers={**bearer(key), "Content-Type": "application/json"},
+                )
+
+            _, params = begin()
+            params["scope"] = "chatkeeps.read offline_access"
+            csrf = await start(client, params)
+            fail = await client.post(
+                ISSUER + "/consent",
+                headers={"Origin": HOST},
+                data={"csrf": csrf, "choice": "allow", "key": submit},
+            )
+            assert fail.status_code == 403
+            old = await auth(submit, oauth.SCOPES)
+            read = await auth(consent, [web.SCOPE, "offline_access"])
+            both = await auth(consent, [oauth.SCOPE, web.SCOPE, "offline_access"])
+            for bad in (
+                submit,
+                consent,
+                owner["collect_token"],
+                old["access_token"],
+                read["access_token"],
+                both["access_token"],
+            ):
+                assert (await send(bad, first)).status_code == 401
+            elevated = await client.post(
+                ISSUER + "/token",
+                data={
+                    "grant_type": "refresh_token",
+                    "resource": MCP,
+                    "client_id": CLIENT,
+                    "refresh_token": old["refresh_token"],
+                    "scope": "chatkeeps.read chatkeeps.propose offline_access",
+                },
+            )
+            assert elevated.status_code == 400
+            async with tools(client, read["access_token"]) as mcp:
+                names = {t.name: t for t in (await mcp.list_tools()).tools}
+                assert set(names) == {"propose_memory", "search_memory"}
+                assert names["search_memory"].annotations.readOnlyHint
+                assert names["search_memory"].meta["securitySchemes"] == [
+                    {"type": "oauth2", "scopes": [web.SCOPE]}
+                ]
+                empty = await mcp.call_tool("search_memory", {"project": "Violet"})
+                assert not empty.isError, empty
+                assert json.loads(empty.content[0].text) == {"count": 0, "memories": []}
+                blocked = await mcp.call_tool("propose_memory", {"text": "Always use violet."})
+                assert blocked.isError and "mcp/www_authenticate" in blocked.meta
+            result = await send(profile["publish"], first)
+            assert result.status_code == 200 and result.json()["count"] == 1
+            assert (await send(profile["publish"], first)).status_code == 200
+            for key in (submit, old["access_token"]):
+                async with tools(client, key) as mcp:
+                    denied = await mcp.call_tool("search_memory", {"project": "Violet"})
+                    assert denied.isError and "mcp/www_authenticate" in denied.meta
+                    assert "indigo" not in str(denied)
+            async with tools(client, both["access_token"]) as mcp:
+                hit = await mcp.call_tool("search_memory", {"project": "Violet"})
+                assert json.loads(hit.content[0].text) == {"count": 1, "memories": [row]}
+                proposed = await mcp.call_tool(
+                    "propose_memory", {"text": "Always use an amber heading."}
+                )
+                assert proposed.structuredContent["queued"]
+            for f in (tmp_path / "state").rglob("*"):
+                if f.is_file():
+                    assert not any(
+                        t in f.read_bytes()
+                        for t in (
+                            b"indigo",
+                            b"Violet",
+                            b"amber",
+                            consent.encode(),
+                            profile["publish"].encode(),
+                        )
+                    )
+        async with session() as client:
+            async with tools(client, both["access_token"]) as mcp:
+                hit = await mcp.call_tool("search_memory", {"project": "Violet"})
+                assert json.loads(hit.content[0].text)["memories"] == [row]
+            headers = {**bearer(profile["publish"]), "Content-Type": "application/json"}
+            assert (
+                await client.post(MCP + "/publish", content=second, headers=headers)
+            ).status_code == 200
+            assert (
+                await client.post(MCP + "/publish", content=first, headers=headers)
+            ).status_code == 400
+            async with tools(client, both["access_token"]) as mcp:
+                empty = await mcp.call_tool("search_memory", {"project": "Violet"})
+                assert json.loads(empty.content[0].text)["count"] == 0
+
+    asyncio.run(run())

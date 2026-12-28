@@ -13,7 +13,7 @@ import time
 from importlib.metadata import version
 from pathlib import Path
 
-from . import adapters, backup, demo, extract, library, relay, sharing, sync
+from . import adapters, backup, demo, extract, library, relay, sharing, sync, web_reader
 from .common import KeepsError, checked_bytes, output_file, separate
 from .platforms import check_private, client_args, default_vault
 from .vault import Vault
@@ -206,6 +206,13 @@ def parser():
     operations.add_parser("rotate", help="Replace both access keys for this inbox").add_argument(
         "--out", required=True, type=Path, help="A new private directory"
     )
+    enable = operations.add_parser(
+        "enable-read", help="Create an opt-in web recipient with independent keys"
+    )
+    enable.add_argument("--out", required=True, type=Path, help="New private setup directory")
+    operations.add_parser(
+        "publish", help="Send the current approved web view, including withdrawals"
+    )
     bundle = operations.add_parser("plugin", help="Build a private plugin ZIP for your endpoint")
     bundle.add_argument("--out", required=True, type=Path)
     mode = bundle.add_mutually_exclusive_group()
@@ -221,6 +228,11 @@ def parser():
     serve.add_argument("--config", type=Path, required=True, help="Path to receiver.json")
     serve.add_argument("--state", type=Path, required=True, help="Encrypted spool directory")
     serve.add_argument("--port", type=int, default=8787)
+    serve.add_argument(
+        "--reader",
+        type=Path,
+        help="Optional private reader.json for explicitly approved ChatGPT summaries",
+    )
     serve.add_argument(
         "--socket-activated",
         action="store_true",
@@ -274,6 +286,7 @@ def run(args):
             args.port,
             chatgpt_oauth=args.chatgpt_oauth,
             socket_activated=args.socket_activated,
+            reader_config=args.reader,
         )
     if action == "mcp":
         from .mcp_server import server
@@ -340,12 +353,19 @@ def run(args):
     v = Vault.unlock(args.vault, secret(args))
     if action == "relay":
         op = args.operation
+        if op == "publish":
+            with v.session():
+                if not relay.active(v).get("reader"):
+                    raise KeepsError("Enable the web reader first.")
+            return web_reader.publish(v, force=True)
         if op == "collect":
             with v.session():
                 if relay.active(v).get("paused"):
                     raise KeepsError("Collection paused. Run chatkeeps relay resume first.")
             return relay.collect(v)
-        with v.session(write=op in ("create", "rotate", "pause", "resume")):
+        with v.session(write=op in ("create", "rotate", "pause", "resume", "enable-read")):
+            if op == "enable-read":
+                return web_reader.prepare(v, args.out)
             if op == "create":
                 return relay.prepare(v, args.url, args.label, args.out)
             if op == "rotate":
@@ -432,8 +452,7 @@ def run(args):
             params = dict(
                 text=input_text(args.text), project=args.project, kind=args.kind, audiences=args.to
             )
-        with v.session(write=True):
-            return library.decide(v, args.id, action, **params)
+        return web_reader.decide(v, args.id, action, **params)
     with v.session(write=action in ("unlink", "extract", "source")):
         if action == "status":
             return {**library.stats(v), "schedule": sync.window(v.root), "relay": relay.describe(v)}

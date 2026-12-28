@@ -242,6 +242,12 @@ def restore(source: Path, root: Path, passphrase: bytes, *, snapshot: str | None
         restored = Vault.unlock(temp, passphrase)
         with restored.session(write=True):
             checks = restored.verify()
+            if restored.state.get("relay"):
+                retired = restored.state["relay"].pop("reader", None)
+                if retired:
+                    for row in restored.state["memories"].values():
+                        if retired["audience"] in row["audiences"]:
+                            row["audiences"].remove(retired["audience"])
             # No old client tokens or scheduled source paths become active on a new device.
             for label in list(restored.state["links"]):
                 revoke(restored, label)

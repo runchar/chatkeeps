@@ -773,9 +773,11 @@ function renderCard(detail, row, refs, back) {
   let target = row.audiences.length ? row.audiences.join(",") : "private";
   const options = {
     private: t("Only me", "仅本人"),
-    all: t("All linked assistants", "全部已授权助手"),
+    all: info.web_recipient ? t("All local assistants", "全部本机助手") : t("All linked assistants", "全部已授权助手"),
   };
   for (const label of info.clients) options[label] = label;
+  if (info.web_recipient)
+    options[info.web_recipient] = t("ChatGPT on the web", "ChatGPT 网页版");
   if (!Object.hasOwn(options, target)) options[target] = target;
   const audience = select(options, target);
   const source = div("excerpt");
@@ -828,11 +830,15 @@ function renderCard(detail, row, refs, back) {
   }
   showSource();
   async function act(action, extra = {}) {
-    await api("decide", { id: row.id, version: row.version, action, ...extra });
+    const saved = await api("decide", { id: row.id, version: row.version, action, ...extra });
     selected = "";
     pageOffset = 0;
     if (action === "reopen") status = "pending";
     await render();
+    if (saved.web?.pending) {
+      toast(t("Saved locally. Web update pending. The previous view may still be available.", "已保存到本机，网页更新待同步，旧版可能仍可读。"));
+      return;
+    }
     const note = {
       dismiss: t("Dismissed. Reopen it anytime.", "已略过，可随时重新审核。"),
       withdraw: t("Withdrawn from future reads.", "已收回，后续读取立即生效。"),
@@ -870,12 +876,14 @@ function renderCard(detail, row, refs, back) {
   const note = sub("");
   function visibility() {
     const justMe = audience.value === "private";
-    note.textContent = justMe
+    note.textContent = info.web_recipient && audience.value.split(",").includes(info.web_recipient)
+      ? t("Publish this summary to the server for ChatGPT to read. Your conversation stays private.", "服务器将可解密这条摘要，供 ChatGPT 检索。原始对话仅本人可见。")
+      : justMe
       ? t("Only you can read this memory.", "这条记忆仅本人可见。")
       : audience.value === "all"
         ? t(
-            "Current and future linked assistants can read this summary. The conversation stays private.",
-            "当前和今后授权的所有助手都能读取摘要，原始对话仅本人可见。",
+            "Current and future local assistants can read this summary. The conversation stays private.",
+            "当前和今后授权的本机助手都能读取摘要，原始对话仅本人可见。",
           )
         : t(
             "The selected assistant can read this summary and its metadata. The conversation stays private.",

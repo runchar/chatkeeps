@@ -11,7 +11,7 @@ Use ChatGPT to send a short summary to your own HTTPS inbox. Review it later in 
 | Keep new Codex and Claude Code sessions | Register their log directories and run a daily or manual sync |
 | Let another assistant use a preference | Approve it for a named [local MCP client](sharing.md) or export a scoped handoff |
 
-The remote server offers exactly one tool. Your full archive, unreviewed inbox and approval controls remain on your device. GitHub distributes the software. Your server receives the proposals.
+By default, the remote server offers one tool. For opt-in reading, [enable a separate web recipient](web-reader.md). Your full archive, unreviewed inbox and approval controls remain on your device. GitHub distributes the software. Your server receives the proposals.
 
 ## Pair a device
 

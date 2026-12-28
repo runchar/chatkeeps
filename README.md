@@ -22,7 +22,7 @@ Extract the complete folder. Open **Try demo** for fictional data or **Start Cha
 
 Open **Assistants → Connect ChatGPT**, pair your own HTTPS receiver, and authorize it in a supported ChatGPT workspace. You can ask once per conversation or [opt into automatic proposals across chats](docs/remote.md#automatic-proposals-across-chats). **Collect proposals** brings short summaries into your private review queue. Daily sync can collect them for you.
 
-Each tool invocation sends one summary. The remote tool has submission access only. Keep full web transcripts and attachments via official exports. [Connect from a web chat](docs/remote.md) · [Deploy on a small server](docs/deploy/README.md)
+Each proposal sends one summary. For the reverse direction, [enable a separate web recipient](docs/web-reader.md). ChatGPT can look up preferences you explicitly share, even when your computer is offline. Keep full web transcripts and attachments via official exports. [Connect from a web chat](docs/remote.md) · [Deploy on a small server](docs/deploy/README.md)
 
 ## Try it with fictional conversations
 

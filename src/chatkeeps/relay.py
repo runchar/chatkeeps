@@ -120,7 +120,10 @@ def describe(v: Vault):
             "paused": bool(owner.get("paused")),
             "url": owner["url"],
             "source": owner["label"],
-            "access": "proposals only",
+            "access": "proposals and selected summaries"
+            if owner.get("reader")
+            else "proposals only",
+            **({"web_recipient": owner["reader"]["audience"]} if owner.get("reader") else {}),
         }
     )
 

@@ -9,7 +9,7 @@ from pathlib import Path
 
 from filelock import FileLock, Timeout
 
-from . import adapters, backup, library, relay, sharing
+from . import adapters, backup, library, relay, sharing, web_reader
 from .common import KeepsError, atomic, checked_bytes, digest, encode, name, separate, uid
 from .platforms import linked
 from .vault import Vault
@@ -214,6 +214,14 @@ def sync(v: Vault, target: str | None, *, force=False, clock=None, classifier=No
                 except (KeepsError, OSError):
                     # A remote outage must not suppress the owner's encrypted backup.
                     remote = {"failed": True, "requests": None, "invalid": 0}
+                try:
+                    published = web_reader.publish(v)
+                    if published["requests"]:
+                        remote["published"] = published["count"]
+                        if remote.get("requests") is not None:
+                            remote["requests"] += published["requests"]
+                except (KeepsError, OSError):
+                    remote["failed"] = True
                 receipt = backup.backup(v, target) if target else None
                 outcome = (
                     "partial"

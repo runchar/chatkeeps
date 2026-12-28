@@ -13,7 +13,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib.resources import files
 
-from . import library, relay, sharing, sync
+from . import library, relay, sharing, sync, web_reader
 from .common import KeepsError, encode, uid
 from .vault import MAX_SOURCE, Vault
 
@@ -70,6 +70,7 @@ def operate(v: Vault, args: dict, *, demo: bool):
                 if relay.describe(v)["enabled"] and not demo
                 else "",
                 "paired": bool(v.state.get("relay")) and not demo,
+                "web_recipient": relay.describe(v).get("web_recipient", "") if not demo else "",
                 "schedule": sync.window(v.root),
                 "sources": [
                     {"id": r["id"], "provider": r["provider"], "indexed": r["indexed"]}
@@ -105,17 +106,16 @@ def operate(v: Vault, args: dict, *, demo: bool):
     if op == "decide":
         if type(args.get("version")) is not int:
             raise KeepsError("Refresh the current memory.")
-        with v.session(write=True):
-            return library.decide(
-                v,
-                args["id"],
-                args["action"],
-                version=args["version"],
-                text=args.get("text"),
-                project=args.get("project"),
-                kind=args.get("kind"),
-                audiences=args.get("audiences"),
-            )
+        return web_reader.decide(
+            v,
+            args["id"],
+            args["action"],
+            version=args["version"],
+            text=args.get("text"),
+            project=args.get("project"),
+            kind=args.get("kind"),
+            audiences=args.get("audiences"),
+        )
     if op == "remember":
         item = library.fields(args["text"], args["kind"], args.get("project", ""))
         with v.session(write=True):
