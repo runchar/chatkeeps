@@ -81,12 +81,12 @@ Recovery clears source registrations and client files from the active configurat
 
 ## Keep an offline installer
 
-Save a [portable ZIP](platforms.md) matching the recovery machine and test it offline. For a Python installation, download the wheel and `SHA256SUMS` from [the release](https://github.com/runchar/chatkeeps/releases/tag/v0.2.0). Compare the wheel's SHA-256 with the published checksum. On a computer matching the intended recovery operating system, processor and Python version, cache the wheel and its dependencies.
+Save a [portable ZIP](platforms.md) matching the recovery machine and test it offline. For a Python installation, download the wheel and `SHA256SUMS` from [the release](https://github.com/runchar/chatkeeps/releases/tag/v0.3.1). Compare the wheel's SHA-256 with the published checksum. On a computer matching the intended recovery operating system, processor and Python version, cache the wheel and its dependencies.
 
 ```sh
-python3 -m pip download --only-binary=:all: --dest ./wheelhouse ./chatkeeps-0.2.0-py3-none-any.whl
+python3 -m pip download --only-binary=:all: --dest ./wheelhouse ./chatkeeps-0.3.1-py3-none-any.whl
 python3 -m venv ./recovery-env
-./recovery-env/bin/python -m pip install --no-index --find-links ./wheelhouse chatkeeps==0.2.0
+./recovery-env/bin/python -m pip install --no-index --find-links ./wheelhouse chatkeeps==0.3.1
 ./recovery-env/bin/chatkeeps demo --check
 ```
 

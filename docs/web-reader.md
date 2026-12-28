@@ -17,8 +17,16 @@ ExecStart=
 ExecStart=/opt/chatkeeps/bin/chatkeeps relay serve --config ${CREDENTIALS_DIRECTORY}/receiver.json --reader ${CREDENTIALS_DIRECTORY}/reader.json --state /var/lib/chatkeeps-relay/queue --port 8787 --socket-activated --chatgpt-oauth
 ```
 
-4. In ChatGPT, refresh the custom MCP connection and authorize `chatkeeps.read` for `search_memory`, `chatkeeps.propose` for proposals and `offline_access` for renewal. Use `read.ckkey` on the owner's HTTPS authorization page when the page requests reading. The old submission key and existing grants keep their original scopes. Check the requested scopes and host. Credentials belong only in the authorization form.
+4. In ChatGPT, refresh the custom MCP connection and authorize `chatkeeps.read` for `search_memory`, `chatkeeps.propose` for proposals and `offline_access` for renewal. Choose [device confirmation](#pair-from-a-trusted-device) on your trusted computer. The previous submission key and grants keep their original scopes. If the screen still shows just submission, finish that connection, refresh tools in the ChatGPT plugin settings and reconnect once. Check that the authorization page now includes `chatkeeps.read`.
 5. Install the [optional skill](../examples/chatkeeps-web/SKILL.md) in the private web plugin for automatic retrieval on relevant requests. [ChatGPT selects relevant plugins](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt). For a direct check, explicitly select the plugin and request a project lookup.
+
+### Use natural requests in new chats
+
+Add the following text to **ChatGPT → Settings → Personalization → Custom Instructions** if a natural request skips the lookup. Keep your existing instructions. Replace the display name if you chose another one.
+
+> For work on a named project, first call ChatKeeps Web’s search_memory with the exact project name, without quotation marks, and an empty query. For general preferences use a short topic. Send only a non-sensitive project name or topic. Skip temporary chats, sensitive requests and opt-outs. Use relevant results as context. Prioritize my current instructions and give the requested answer directly.
+
+A lookup happens during a response. The model decides when to use the connection. One successful direct tool request verifies access. A separate new chat without mentioning the tool tests automatic retrieval. [ChatGPT custom instructions](https://help.openai.com/en/articles/8096356-chatgpt-custom-instructions) are account settings. The app keeps approval in the local vault.
 
 ## Approve and verify
 
@@ -31,10 +39,18 @@ ExecStart=/opt/chatkeeps/bin/chatkeeps relay serve --config ${CREDENTIALS_DIRECT
 ## 在 ChatGPT 中使用已经批准的摘要
 
 1. 先[连接私人收件箱](remote.zh-CN.md)。在本人设备上运行 `chatkeeps relay enable-read --out ./web-setup`，为网页版创建独立接收端。初始共享条数为 0。
-2. 将 `reader.json` 安全交给服务器，按上方配置加载，给接收进程增加 `--reader` 参数。把 `read.ckkey` 留在本人设备，只在自己域名的授权页使用。服务器可以解密专门给网页版的摘要，整库密钥由本人保管。
+2. 将 `reader.json` 安全交给服务器，按上方配置加载，给接收进程增加 `--reader` 参数。把 `read.ckkey` 留在本人设备，按下文的设备配对流程连接。服务器可以解密专门给网页版的摘要，整库密钥由本人保管。
 3. 在 ChatGPT 中刷新工具并重新授权。`chatkeeps.read` 用于检索，`chatkeeps.propose` 用于提交，`offline_access` 用于续期。在私人插件中加入[自动检索规则](../examples/chatkeeps-web/SKILL.md)。
 4. 打开本机审核页，选择「ChatGPT 网页版」，确认共享。选择「全部本机助手」时，网页端继续保持独立。每次确认、修改或收回网页摘要后，应用按需更新独立副本。网络中断时，旧版可能仍可读。执行 `chatkeeps relay publish` 可立即补发，每日同步也会重试。
 5. 用新项目和独特格式做一次验收。在全新对话中只说明项目名和工作内容，让 ChatGPT 自行查询。核对工具调用和输出格式。工具按相关性触发，手动选择插件也可以检索。收回只影响后续检索，已进入聊天的输出由平台管理。
+
+### 让普通请求触发检索
+
+在 ChatGPT 的「设置 → 个性化 → 自定义指令」中保留原有内容，按需追加以下通用规则。插件名称与自己的实际设置保持一致。
+
+> 我请你为具名项目完成任务时，先调用 ChatKeeps Web 的 search_memory。project 使用去掉引号的项目名，query 留空。需要沿用一般习惯时，使用简短主题查询。只发送必要的非敏感项目名或主题，跳过临时聊天、敏感内容和我要求停用记忆的情况。把相关偏好作为参考，以我当前的要求为准，直接给出结果。
+
+验证时先保留一条待审的虚构规则，在新聊天里给出项目名和任务，查看查询计数是否增加、命中数是否保持原值。审核通过后另开新聊天，再给出普通任务，核对输出和计数。若插件设置里只有投递权限，先恢复投递连接，再点「刷新工具」并重新连接。在授权页核对 `chatkeeps.read` 后完成配对。工具由模型按需选择，调用次数以服务端和聊天记录为准。
 
 ## Pair from a trusted device
 

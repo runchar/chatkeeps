@@ -14,9 +14,9 @@ ChatKeeps 在本机加密保存你选中的聊天文件，整理成可检索的�
 
 ## 下载 Windows、macOS 或 Linux 版
 
-[Windows x64](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/ChatKeeps-0.2.0-windows-x64.zip) · [macOS Apple Silicon](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/ChatKeeps-0.2.0-macos-arm64.zip) · [Linux x64](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/ChatKeeps-0.2.0-linux-x64.zip)
+[Windows x64](https://github.com/runchar/chatkeeps/releases/download/v0.3.1/ChatKeeps-0.3.1-windows-x64.zip) · [macOS Apple Silicon](https://github.com/runchar/chatkeeps/releases/download/v0.3.1/ChatKeeps-0.3.1-macos-arm64.zip) · [Linux x64](https://github.com/runchar/chatkeeps/releases/download/v0.3.1/ChatKeeps-0.3.1-linux-x64.zip)
 
-解压整个文件夹，双击 **Try demo** 体验虚构档案，或选择 **Start ChatKeeps** 建立自己的档案。Windows 使用 .cmd，macOS 使用 .command，Linux 使用 .sh。便携包包含运行环境、审核界面、本机 MCP、远程接收端和 SFTP 备份工具。[三平台操作说明](docs/platforms.md) · [校验清单](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/SHA256SUMS)
+解压整个文件夹，双击 **Try demo** 体验虚构档案，或选择 **Start ChatKeeps** 建立自己的档案。Windows 使用 .cmd，macOS 使用 .command，Linux 使用 .sh。便携包包含运行环境、审核界面、本机 MCP、远程接收端和 SFTP 备份工具。[三平台操作说明](docs/platforms.md) · [校验清单](https://github.com/runchar/chatkeeps/releases/download/v0.3.1/SHA256SUMS)
 
 ## 在 ChatGPT 聊天时直接送审记忆
 
@@ -29,7 +29,7 @@ ChatGPT 每次送审一条摘要。还可以[启用网页版读取](docs/web-rea
 已安装 [uv](https://docs.astral.sh/uv/guides/tools/) 和 Git 时，运行一条命令即可打开中文演示。
 
 ```sh
-uvx --from 'git+https://github.com/runchar/chatkeeps.git@v0.2.0' chatkeeps demo --lang zh
+uvx --from 'git+https://github.com/runchar/chatkeeps.git@v0.3.1' chatkeeps demo --lang zh
 ```
 
 选中一条候选，修改摘要，授权给演示助手 `studio`，再到「已保存」里收回。演示库使用临时目录，关闭后清理。终端环境可以把 `--lang zh` 换成 `--check`，跑一遍导入、去重、备份、恢复和原件校验。
@@ -39,7 +39,7 @@ uvx --from 'git+https://github.com/runchar/chatkeeps.git@v0.2.0' chatkeeps demo 
 便携版直接打开 Start ChatKeeps。以下是 macOS、Linux 下的源码安装命令，使用 Python 3.11 及以上版本。Windows 见 [PowerShell 步骤](docs/platforms.md#windows)。
 
 ```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/runchar/chatkeeps.git
+git clone --branch v0.3.1 --depth 1 https://github.com/runchar/chatkeeps.git
 cd chatkeeps
 python3 -m venv .venv
 source .venv/bin/activate

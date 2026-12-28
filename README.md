@@ -14,9 +14,9 @@ If a provider shuts down, restore the files on a new computer, read your convers
 
 ## Download for your computer
 
-[Windows x64](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/ChatKeeps-0.2.0-windows-x64.zip) · [macOS Apple Silicon](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/ChatKeeps-0.2.0-macos-arm64.zip) · [Linux x64](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/ChatKeeps-0.2.0-linux-x64.zip)
+[Windows x64](https://github.com/runchar/chatkeeps/releases/download/v0.3.1/ChatKeeps-0.3.1-windows-x64.zip) · [macOS Apple Silicon](https://github.com/runchar/chatkeeps/releases/download/v0.3.1/ChatKeeps-0.3.1-macos-arm64.zip) · [Linux x64](https://github.com/runchar/chatkeeps/releases/download/v0.3.1/ChatKeeps-0.3.1-linux-x64.zip)
 
-Extract the complete folder. Open **Try demo** for fictional data or **Start ChatKeeps** for your own vault. Windows uses a .cmd launcher, macOS a .command file, and Linux a .sh script. The ZIPs include Python, local MCP, SFTP, the remote receiver and bilingual guides. [Platform details, verification and source installs](docs/platforms.md) · [Checksums](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/SHA256SUMS)
+Extract the complete folder. Open **Try demo** for fictional data or **Start ChatKeeps** for your own vault. Windows uses a .cmd launcher, macOS a .command file, and Linux a .sh script. The ZIPs include Python, local MCP, SFTP, the remote receiver and bilingual guides. [Platform details, verification and source installs](docs/platforms.md) · [Checksums](https://github.com/runchar/chatkeeps/releases/download/v0.3.1/SHA256SUMS)
 
 ## Capture new preferences during a ChatGPT conversation
 
@@ -29,7 +29,7 @@ Each proposal sends one summary. For the reverse direction, [enable a separate w
 With [uv](https://docs.astral.sh/uv/guides/tools/) and Git, run one command.
 
 ```sh
-uvx --from 'git+https://github.com/runchar/chatkeeps.git@v0.2.0' chatkeeps demo
+uvx --from 'git+https://github.com/runchar/chatkeeps.git@v0.3.1' chatkeeps demo
 ```
 
 The demo opens a temporary archive in your browser. Try editing a draft, choosing the fictional **studio** client, and withdrawing the memory. Personal file imports are disabled in the demo. For a terminal-only recovery exercise, add `--check`.
@@ -39,7 +39,7 @@ The demo opens a temporary archive in your browser. Try editing a draft, choosin
 For a source installation, use Python 3.11 or newer. See [PowerShell commands](docs/platforms.md#windows) for Windows. On macOS and Linux use the following commands.
 
 ```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/runchar/chatkeeps.git
+git clone --branch v0.3.1 --depth 1 https://github.com/runchar/chatkeeps.git
 cd chatkeeps
 python3 -m venv .venv
 source .venv/bin/activate

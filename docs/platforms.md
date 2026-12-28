@@ -1,8 +1,8 @@
 # Windows, macOS and Linux
 
-[Home](../README.md) · [中文使用手册](guide.zh-CN.md) · [Downloads](https://github.com/runchar/chatkeeps/releases/tag/v0.2.0) · [ChatGPT](remote.md)
+[Home](../README.md) · [中文使用手册](guide.zh-CN.md) · [Downloads](https://github.com/runchar/chatkeeps/releases/tag/v0.3.1) · [ChatGPT](remote.md)
 
-Pick the ZIP for your operating system and CPU. Compare its SHA-256 with [SHA256SUMS](https://github.com/runchar/chatkeeps/releases/download/v0.2.0/SHA256SUMS) before opening it. Extract the entire folder to a stable location in your own account. Each build includes the runtime, the owner review app, local stdio MCP, the HTTPS receiver, SFTP, licenses and help. These are unsigned community builds. Follow your organization's application policy. A source install is available on all three systems.
+Pick the ZIP for your operating system and CPU. Compare its SHA-256 with [SHA256SUMS](https://github.com/runchar/chatkeeps/releases/download/v0.3.1/SHA256SUMS) before opening it. Extract the entire folder to a stable location in your own account. Each build includes the runtime, the owner review app, local stdio MCP, the HTTPS receiver, SFTP, licenses and help. These are unsigned community builds. Follow your organization's application policy. A source install is available on all three systems.
 
 下载后先核对校验清单，再完整解压。打开 **Try demo** 体验虚构数据，打开 **Start ChatKeeps** 建立或解锁自己的档案。终端输入密码时屏幕会隐藏字符。把密码单独保管，恢复需要原密码。程序目录和档案目录各自独立。下面各节同时给出便携版命令和源码安装步骤，按使用方式选择一组。
 
@@ -19,9 +19,9 @@ The portable interface runs in your local browser and locks after 15 minutes of 
 In PowerShell, from the download folder, verify and extract. Compare the displayed hash with the matching filename in the checksum list.
 
 ```powershell
-Get-FileHash .\ChatKeeps-0.2.0-windows-x64.zip -Algorithm SHA256
-Expand-Archive .\ChatKeeps-0.2.0-windows-x64.zip -DestinationPath .\Apps
-Set-Location .\Apps\ChatKeeps-0.2.0-windows-x64
+Get-FileHash .\ChatKeeps-0.3.1-windows-x64.zip -Algorithm SHA256
+Expand-Archive .\ChatKeeps-0.3.1-windows-x64.zip -DestinationPath .\Apps
+Set-Location .\Apps\ChatKeeps-0.3.1-windows-x64
 .\chatkeeps.exe demo --check
 .\chatkeeps.exe start --lang zh
 ```
@@ -42,7 +42,7 @@ Windows 便携版用资源管理器解压后也可以双击 `Start ChatKeeps.cmd
 To use the source on Windows, install Git and a supported Python 3.11+ distribution. The following PowerShell commands use a project-local interpreter directly and preserve the shell's execution policy.
 
 ```powershell
-git clone --branch v0.2.0 --depth 1 https://github.com/runchar/chatkeeps.git
+git clone --branch v0.3.1 --depth 1 https://github.com/runchar/chatkeeps.git
 Set-Location chatkeeps
 py -3 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install '.[mcp,sftp]'
@@ -53,9 +53,9 @@ py -3 -m venv .venv
 ## macOS
 
 ```sh
-shasum -a 256 ChatKeeps-0.2.0-macos-arm64.zip
-unzip ChatKeeps-0.2.0-macos-arm64.zip
-cd ChatKeeps-0.2.0-macos-arm64
+shasum -a 256 ChatKeeps-0.3.1-macos-arm64.zip
+unzip ChatKeeps-0.3.1-macos-arm64.zip
+cd ChatKeeps-0.3.1-macos-arm64
 ./chatkeeps demo --check
 ./chatkeeps start
 ```
@@ -67,9 +67,9 @@ macOS 便携包对应 Apple Silicon。Intel Mac 可以使用下方的 Python 安
 ## Linux
 
 ```sh
-sha256sum ChatKeeps-0.2.0-linux-x64.zip
-unzip ChatKeeps-0.2.0-linux-x64.zip
-cd ChatKeeps-0.2.0-linux-x64
+sha256sum ChatKeeps-0.3.1-linux-x64.zip
+unzip ChatKeeps-0.3.1-linux-x64.zip
+cd ChatKeeps-0.3.1-linux-x64
 ./chatkeeps demo --check
 ./chatkeeps start
 ```
@@ -81,7 +81,7 @@ The Linux ZIP targets Ubuntu 22.04 x64 (glibc 2.35) and compatible newer systems
 ## macOS and Linux source installation
 
 ```sh
-git clone --branch v0.2.0 --depth 1 https://github.com/runchar/chatkeeps.git
+git clone --branch v0.3.1 --depth 1 https://github.com/runchar/chatkeeps.git
 cd chatkeeps
 python3 -m venv .venv
 source .venv/bin/activate
