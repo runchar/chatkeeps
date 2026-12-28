@@ -182,7 +182,24 @@ def smoke():
                 ClientSession(reader, writer) as session,
             ):
                 await session.initialize()
-                assert len((await session.list_tools()).tools) == 4
+                tools = (await session.list_tools()).tools
+                assert {t.name for t in tools} == {
+                    "list_projects",
+                    "get_project_context",
+                    "read_profile",
+                    "search_memory",
+                    "read_project",
+                    "browse_memory",
+                    "read_memory",
+                }
+                assert all(tool.annotations.readOnlyHint for tool in tools)
+                for name, args in (
+                    ("browse_memory", {}),
+                    ("read_project", {"project": "Orchard"}),
+                    ("read_memory", {"ids": ["m_" + "0" * 16]}),
+                ):
+                    result = await session.call_tool(name, args)
+                    assert not result.isError and result.structuredContent["count"] == 0
 
         with tempfile.TemporaryFile() as errlog:
             asyncio.run(asyncio.wait_for(stdio(), timeout=60))
