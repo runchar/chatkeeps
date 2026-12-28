@@ -93,6 +93,9 @@ def test_stdio_mcp_has_no_owner_surface(vault, tmp_path, add):
                 "search_memory",
                 "list_projects",
                 "get_project_context",
+                "browse_memory",
+                "read_memory",
+                "read_project",
                 "propose_memory",
             }
             assert not (await session.list_resources()).resources
@@ -112,6 +115,13 @@ def test_stdio_mcp_has_no_owner_surface(vault, tmp_path, add):
             assert "weekly" in profile and "axes" not in profile
             assert "Poplar" in await invoke("list_projects")
             assert "axes" in await invoke("get_project_context", project="poplar")
+            directory = await session.call_tool("browse_memory", {"project": "Poplar"})
+            ref = directory.structuredContent["entries"][0]["id"]
+            assert ref != project["id"] and len(ref) == 18
+            assert "axes" in await invoke("read_memory", project="Poplar", ids=[ref])
+            assert "axes" not in await invoke("read_memory", project="", ids=[ref])
+            assert "axes" in await invoke("read_project", project="Poplar")
+            assert "library" not in await invoke("browse_memory")
             answer = await invoke("search_memory", query="prefer")
             assert "axes" in answer and "weekly" in answer and "library" not in answer
             assert not any(
@@ -126,6 +136,9 @@ def test_stdio_mcp_has_no_owner_surface(vault, tmp_path, add):
             with vault.session(write=True):
                 sharing.revoke(vault, "reader")
             assert (await session.call_tool("read_profile", {})).isError
+            assert (
+                await session.call_tool("read_memory", {"project": "Poplar", "ids": [ref]})
+            ).isError
 
     asyncio.run(asyncio.wait_for(interact(), timeout=50))
 
@@ -138,5 +151,13 @@ def test_readonly_mcp_toolset(vault, tmp_path):
         sharing.connect(vault, "reader", tmp_path / "viewer.ckclient")
     app = server(tmp_path / "viewer.ckclient")
     definitions = asyncio.run(app.list_tools())
-    assert len(definitions) == 4
+    assert {t.name for t in definitions} == {
+        "read_profile",
+        "list_projects",
+        "get_project_context",
+        "search_memory",
+        "browse_memory",
+        "read_memory",
+        "read_project",
+    }
     assert all(tool.annotations.readOnlyHint for tool in definitions)

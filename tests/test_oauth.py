@@ -432,14 +432,23 @@ def test_per_tool_read_consent_and_projection(tmp_path, monkeypatch):
             assert elevated.status_code == 400
             async with tools(client, read["access_token"]) as mcp:
                 names = {t.name: t for t in (await mcp.list_tools()).tools}
-                assert set(names) == {"propose_memory", "search_memory"}
-                assert names["search_memory"].annotations.readOnlyHint
-                assert names["search_memory"].meta["securitySchemes"] == [
-                    {"type": "oauth2", "scopes": [web.SCOPE]}
-                ]
-                empty = await mcp.call_tool("search_memory", {"project": "Violet"})
-                assert not empty.isError, empty
-                assert json.loads(empty.content[0].text) == {"count": 0, "memories": []}
+                calls = {
+                    "list_projects": {},
+                    "browse_memory": {"project": "Violet"},
+                    "read_memory": {"ids": ["m_" + "0" * 16], "project": "Violet"},
+                    "read_project": {"project": "Violet"},
+                    "search_memory": {"project": "Violet"},
+                }
+                assert set(names) == {"propose_memory", *calls}
+                for op, args in calls.items():
+                    assert names[op].annotations.readOnlyHint
+                    assert names[op].annotations.openWorldHint is False
+                    assert names[op].meta["securitySchemes"] == [
+                        {"type": "oauth2", "scopes": [web.SCOPE]}
+                    ]
+                    empty = await mcp.call_tool(op, args)
+                    assert not empty.isError, empty
+                    assert empty.structuredContent["count"] == 0
                 blocked = await mcp.call_tool("propose_memory", {"text": "Always use violet."})
                 assert blocked.isError and "mcp/www_authenticate" in blocked.meta
             result = await send(profile["publish"], first)
@@ -447,12 +456,29 @@ def test_per_tool_read_consent_and_projection(tmp_path, monkeypatch):
             assert (await send(profile["publish"], first)).status_code == 200
             for key in (submit, old["access_token"]):
                 async with tools(client, key) as mcp:
-                    denied = await mcp.call_tool("search_memory", {"project": "Violet"})
-                    assert denied.isError and "mcp/www_authenticate" in denied.meta
-                    assert "indigo" not in str(denied)
+                    for op, args in calls.items():
+                        denied = await mcp.call_tool(op, args)
+                        assert denied.isError and "mcp/www_authenticate" in denied.meta
+                        assert "indigo" not in str(denied)
             async with tools(client, both["access_token"]) as mcp:
                 hit = await mcp.call_tool("search_memory", {"project": "Violet"})
-                assert json.loads(hit.content[0].text) == {"count": 1, "memories": [row]}
+                assert hit.structuredContent["memories"] == [row]
+                assert (
+                    hit.structuredContent["total"] == 1
+                    and hit.structuredContent["next_offset"] is None
+                )
+                names = await mcp.call_tool("list_projects", {})
+                assert names.structuredContent["projects"] == [{"project": "Violet", "count": 1}]
+                index = await mcp.call_tool("browse_memory", {"project": "Violet"})
+                ref = index.structuredContent["entries"][0]["id"]
+                assert set(index.structuredContent["entries"][0]) == {"id", "kind", "title"}
+                chosen = await mcp.call_tool("read_memory", {"ids": [ref], "project": "Violet"})
+                assert chosen.structuredContent["memories"] == [row | {"id": ref}]
+                full = await mcp.call_tool("read_project", {"project": "Violet"})
+                assert full.structuredContent["memories"] == chosen.structuredContent["memories"]
+                assert (
+                    await mcp.call_tool("search_memory", {"project": "Violet", "query": "absent"})
+                ).structuredContent["count"] == 0
                 proposed = await mcp.call_tool(
                     "propose_memory", {"text": "Always use an amber heading."}
                 )
@@ -481,8 +507,12 @@ def test_per_tool_read_consent_and_projection(tmp_path, monkeypatch):
                 await client.post(MCP + "/publish", content=first, headers=headers)
             ).status_code == 400
             async with tools(client, both["access_token"]) as mcp:
-                empty = await mcp.call_tool("search_memory", {"project": "Violet"})
-                assert json.loads(empty.content[0].text)["count"] == 0
+                for op, args in calls.items():
+                    if op == "read_memory":
+                        args = {"project": "Violet", "ids": [ref]}
+                    gone = await mcp.call_tool(op, args)
+                    assert gone.structuredContent["count"] == 0
+                    assert "indigo" not in str(gone)
 
     asyncio.run(run())
 

@@ -56,6 +56,9 @@ A label can also name a future handoff recipient. An edit without a new audience
 | --- | --- |
 | `read_profile` | General memories, 40 per page |
 | `list_projects` | Names of projects with accessible memories |
+| `browse_memory` | Short previews and content references for one project or general preferences |
+| `read_memory` | Currently authorized references in the same scope, in the requested order |
+| `read_project` | A complete project in pages of 40, with a continuation offset |
 | `get_project_context` | One exact project name, 40 per page |
 | `search_memory` | Literal search of visible text and project labels, 12 per page |
 | `propose_memory` | Optional suggestion, sealed for owner review |

@@ -17,14 +17,30 @@ ExecStart=
 ExecStart=/opt/chatkeeps/bin/chatkeeps relay serve --config ${CREDENTIALS_DIRECTORY}/receiver.json --reader ${CREDENTIALS_DIRECTORY}/reader.json --state /var/lib/chatkeeps-relay/queue --port 8787 --socket-activated --chatgpt-oauth
 ```
 
-4. In ChatGPT, refresh the custom MCP connection and authorize `chatkeeps.read` for `search_memory`, `chatkeeps.propose` for proposals and `offline_access` for renewal. Choose [device confirmation](#pair-from-a-trusted-device) on your trusted computer. The previous submission key and grants keep their original scopes. If the screen still shows just submission, finish that connection, refresh tools in the ChatGPT plugin settings and reconnect once. Check that the authorization page now includes `chatkeeps.read`.
+4. In ChatGPT, refresh the custom MCP connection and authorize `chatkeeps.read` for the five read tools, `chatkeeps.propose` for proposals and `offline_access` for renewal. Choose [device confirmation](#pair-from-a-trusted-device) on your trusted computer. The previous submission key and grants keep their original scopes. If the screen still shows just submission, finish that connection, refresh tools in the ChatGPT plugin settings and reconnect once. Check that the authorization page now includes `chatkeeps.read`.
 5. Install the [optional skill](../examples/chatkeeps-web/SKILL.md) in the private web plugin for automatic retrieval on relevant requests. [ChatGPT selects relevant plugins](https://help.openai.com/en/articles/20001256-plugins-in-chatgpt). For a direct check, explicitly select the plugin and request a project lookup.
+
+### Choose how to read
+
+Use the existing encrypted snapshot with reader 0.4 or later. Refresh the tool list once after an upgrade. Each lookup checks the currently approved selection. Only the assistant sees the conversation and decides what to retrieve.
+
+| Goal | Tool | Result |
+| --- | --- | --- |
+| Resolve an uncertain name | `list_projects` | Visible names, counts and a separate count of general preferences |
+| Read broadly | `read_project` | One named project's approved summaries |
+| Explore a directory | `browse_memory` | Short verbatim titles, types and content IDs |
+| Follow a lead | `read_memory` | Up to 40 chosen IDs in the same project, in the requested order |
+| Find a phrase | `search_memory` | Literal matches for a short topic within the chosen project |
+
+For example, a project handover can draw on the entire project. A question about one chart might need just two directory entries. For general preferences use an empty project in browse, selected reads or search. Keep the original spelling when similar names collide. A blank search topic returns a page of all summaries in scope. A topic with zero matches returns an empty page. Try a shorter phrase or browse instead.
+
+Each page has a count, total and `next_offset` (null at the end). The page size is 40. Continue by passing that offset to the same tool with unchanged filters. Lists reflect the current view on each call. After edits or revocations, refresh the directory if a reference becomes unavailable. Titles are previews. Read the chosen summaries for full details. The service computes them on demand from the approved view.
 
 ### Use natural requests in new chats
 
 Add the following text to **ChatGPT → Settings → Personalization → Custom Instructions** if a natural request skips the lookup. Keep your existing instructions. Replace the display name if you chose another one.
 
-> For work on a named project, first call ChatKeeps Web’s search_memory with the exact project name, without quotation marks, and an empty query. For general preferences use a short topic. Send only a non-sensitive project name or topic. Skip temporary chats, sensitive requests and opt-outs. Use relevant results as context. Prioritize my current instructions and give the requested answer directly.
+> For a named project, consult ChatKeeps Web before doing the work. Choose whether to read the project, explore its directory, open selected entries or search by topic. Follow up when needed. For general preferences, use the general scope. Send only non-sensitive project names, short topics, returned IDs and offsets. Skip temporary chats, sensitive requests and opt-outs. Use the relevant context and follow my current instructions.
 
 A lookup happens during a response. The model decides when to use the connection. One successful direct tool request verifies access. A separate new chat without mentioning the tool tests automatic retrieval. [ChatGPT custom instructions](https://help.openai.com/en/articles/8096356-chatgpt-custom-instructions) are account settings. The app keeps approval in the local vault.
 
@@ -33,7 +49,7 @@ A lookup happens during a response. The model decides when to use the connection
 - In `chatkeeps open`, review a proposal and select **ChatGPT on the web**. In the CLI, use `chatkeeps approve MEMORY_ID --to WEB_RECIPIENT`, substituting the exact recipient printed during setup. Separate additional names with commas. The local `all` choice stays local.
 - Approving, editing and withdrawing in the CLI or review UI immediately updates the dedicated encrypted view over HTTPS. The server sees only selected text, project and kind. A failed update leaves the last published view potentially readable. Retry with `chatkeeps relay publish`. Daily sync retries pending changes. Pausing automatic updates preserves the existing view. Explicit publication can still apply a withdrawal while paused.
 - Check with an invented project and a unique style rule. Ask for work in a new chat that names the project and omits the rule. Verify the marker in the answer and the lookup in the tool activity. Explicitly withdraw the rule and verify a new lookup returns zero matches. Earlier app responses and host memory follow the host's settings.
-- Project names match after case and Unicode normalization. Leave both fields empty to retrieve up to eight general preferences. The publisher sends a complete snapshot only when it changes, limited to 256 entries and 32 KiB per encrypted request. The server records only aggregate counters, last request time, result count and view version in `.read-counts.json`. The built-in worker never logs query or result text.
+- The publisher sends a snapshot when it changes, limited to 256 entries and 32 KiB per encrypted request. The local relay file `.read-counts.json` holds only aggregate and per-tool call counters, last operation, time, returned count and view version. Request terms, titles, selected IDs and results stay out of those counters.
 - To disable reading, stop the worker, remove the reader override, reload systemd and keep the original submission-only service. Revoke the ChatGPT connection as needed. Keep the publication and read credentials private. On recovery, pair a fresh web recipient and explicitly review sharing again.
 
 ## 在 ChatGPT 中使用已经批准的摘要
@@ -44,11 +60,17 @@ A lookup happens during a response. The model decides when to use the connection
 4. 打开本机审核页，选择「ChatGPT 网页版」，确认共享。选择「全部本机助手」时，网页端继续保持独立。每次确认、修改或收回网页摘要后，应用按需更新独立副本。网络中断时，旧版可能仍可读。执行 `chatkeeps relay publish` 可立即补发，每日同步也会重试。
 5. 用新项目和独特格式做一次验收。在全新对话中只说明项目名和工作内容，让 ChatGPT 自行查询。核对工具调用和输出格式。工具按相关性触发，手动选择插件也可以检索。收回只影响后续检索，已进入聊天的输出由平台管理。
 
+### 自主查阅
+
+在 0.4 及以上版本刷新工具列表，沿用原有的授权和网页副本。需要了解整个项目时用 `read_project`。寻找具体依据时可先用 `browse_memory` 浏览摘要开头，再将选中的编号交给同项目的 `read_memory`。项目名存疑时用 `list_projects` 核对名称和条数。查找原词用 `search_memory`，查询词留空时按页读取。通用偏好使用空项目名。
+
+每页最多 40 条。返回的 `next_offset` 指向下一页，值为 null 时已读完。目录编号跟随内容，编辑或收回后按最新授权重新读取。每次查阅都从获准的副本生成结果，模型可以继续查阅，也可以在证据充足时结束。
+
 ### 让普通请求触发检索
 
 在 ChatGPT 的「设置 → 个性化 → 自定义指令」中保留原有内容，按需追加以下通用规则。插件名称与自己的实际设置保持一致。
 
-> 我请你为具名项目完成任务时，先调用 ChatKeeps Web 的 search_memory。project 使用去掉引号的项目名，query 留空。需要沿用一般习惯时，使用简短主题查询。只发送必要的非敏感项目名或主题，跳过临时聊天、敏感内容和我要求停用记忆的情况。把相关偏好作为参考，以我当前的要求为准，直接给出结果。
+> 使用 ChatKeeps Web 时遵循以下约定。每次我请你为具名项目完成任务时，先主动查阅该项目已授权的记忆。根据当前问题自行选择整项目阅读、浏览目录后选读、按关键词查找等方式，线索不足时可以继续查阅。项目名不明确时可查项目列表。需要沿用一般习惯时查通用偏好。只发送必要的非敏感项目名、短主题、条目编号和分页参数，跳过临时聊天、敏感内容和我要求不用记忆的情况。只参考相关记忆，以我当前要求为准。通常直接给结果，无须说明检索过程。
 
 验证时先保留一条待审的虚构规则，在新聊天里给出项目名和任务，查看查询计数是否增加、命中数是否保持原值。审核通过后另开新聊天，再给出普通任务，核对输出和计数。若插件设置里只有投递权限，先恢复投递连接，再点「刷新工具」并重新连接。在授权页核对 `chatkeeps.read` 后完成配对。工具由模型按需选择，调用次数以服务端和聊天记录为准。
 

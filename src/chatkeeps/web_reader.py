@@ -15,7 +15,7 @@ from filelock import FileLock
 from nacl.exceptions import CryptoError
 from nacl.secret import SecretBox
 
-from . import extract, library, relay
+from . import extract, library, navigation, relay
 from .common import (
     KeepsError,
     atomic,
@@ -191,33 +191,9 @@ def publish(v, *, force=False):
     return {"requests": 1, "count": len(rows)}
 
 
-def norm(value):
-    return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
-
-
 def search(rows, project_name, query):
-    """Exact project filter or literal topic search, with bounded results and no enumeration."""
-    if (
-        not isinstance(query, str)
-        or not isinstance(project_name, str)
-        or len(query) > 96
-        or len(project_name) > 64
-    ):
-        raise KeepsError("Use one short topic and an optional exact project name.")
-    p, q = norm(project_name), norm(query)
-    hits = []
-    for item in reversed(rows):
-        project_key, text = norm(item["project"]), norm(item["text"])
-        if p:
-            if p != project_key:
-                continue
-        elif project_key and not (q and (q == project_key or project_key in q)):
-            continue
-        rank = int(bool(q and q in text))
-        if not p and not project_key and q and not rank:
-            continue
-        hits.append((rank, item))
-    return [row for rank, row in sorted(hits, key=lambda pair: -pair[0])[:8]]
+    """Compatibility helper for callers that consume just the first page."""
+    return navigation.navigate(rows, "search_memory", project=project_name, query=query)["memories"]
 
 
 class Reader:
@@ -296,33 +272,44 @@ class Reader:
         return {"count": len(view["items"]), "serial": view["serial"], "digest": digest(data)}
 
     def lookup(self, project_name, query):
+        return self.read("search_memory", project=project_name, query=query)["memories"]
+
+    def read(self, operation, **params):
         with self._lock():
             view = (
                 self.unpack(checked_bytes(self.file, MAX_BODY))
                 if self.file.exists()
                 else {"items": [], "serial": 0}
             )
-            rows = search(view["items"], project_name, query)
+            result = navigation.navigate(view["items"], operation, **params)
+            size = result["count"]
             # Aggregate diagnostics have no query, IP, text, recipient identity or project.
             try:
                 counts = (
-                    json.loads(checked_bytes(self.activity, 1024)) if self.activity.exists() else {}
+                    json.loads(checked_bytes(self.activity, 4096)) if self.activity.exists() else {}
                 )
+                operations = {
+                    name: int(counts.get("operations", {}).get(name, 0))
+                    for name in navigation.OPERATIONS
+                }
+                operations[operation] += 1
                 atomic(
                     self.activity,
                     encode(
                         dict(
                             at=now(),
                             calls=int(counts.get("calls", 0)) + 1,
-                            hits=int(counts.get("hits", 0)) + int(bool(rows)),
-                            returned=len(rows),
+                            hits=int(counts.get("hits", 0)) + int(bool(size)),
+                            returned=size,
+                            last_tool=operation,
+                            operations=operations,
                             serial=view["serial"],
                         )
                     ),
                 )
-            except (OSError, KeepsError, ValueError, TypeError, AttributeError):
+            except (OSError, KeepsError, ValueError, TypeError, AttributeError, OverflowError):
                 pass
-        return rows
+        return result
 
 
 def decide(v, key, action, **params):

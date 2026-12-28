@@ -46,6 +46,8 @@ Windows uses owner-specific ACLs for newly created private directories and files
 
 [Web reading](docs/web-reader.md) adds a dedicated encrypted projection. The serving host holds its decryption key in `reader.json`. A compromised host can access that selection, alter answers and see incoming lookup terms. The inbox decryption key, archive key, raw sources and owner approval controls stay on the owner device. Only the owner's independent publisher credential can replace this projection through the HTTP API. Treat the web connection and `read.ckkey` as read-capable credentials. The owner must authorize the new scope separately. A local “all” selection covers local clients only.
 
+Read access covers all summaries explicitly published to that reader. From 0.4 the connected assistant can list their project names and counts, browse previews, read individual summaries and page through a whole project. Treat the read grant as access to that entire selection. A content reference identifies a summary only within the current scope. Every new call loads the current projection.
+
 A successful withdrawal changes future lookups. If publication fails, the previous projection can remain accessible until the next confirmed sync. Removing the reader option disables remote reads. ChatGPT can retain returned material in conversation history or personalization according to the [connected app settings](https://help.openai.com/en/articles/11487775-connected-apps-in-chatgpt). Avoid sending private details in searches.
 
 ### Plan recovery

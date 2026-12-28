@@ -65,8 +65,9 @@ def test_only_selected_web_rows_and_withdrawal(tmp_path, vault, monkeypatch, pas
     assert live.lookup("Station", "") == [ITEM]
     assert live.lookup("Other", "orchid") == []
     assert live.lookup("", "") == []
-    assert live.lookup("", "Station") == [ITEM]
-    assert live.lookup("STATION", "notes") == [ITEM]
+    assert live.lookup("", "Station") == []
+    assert live.lookup("STATION", "notes") == []
+    assert live.lookup("STATION", "orchid") == [ITEM]
     assert reader.publish(vault)["requests"] == 0
     assert len(deliveries) == 1
     with pytest.raises(KeepsError):
@@ -131,7 +132,7 @@ def test_view_limits_integrity_and_no_sensitive_fields(tmp_path, vault):
     with pytest.raises(KeepsError):
         reader.search([ITEM], "", "long " * 22)
     assert (
-        reader.search([ITEM | {"project": ""}] * 15, "", "orchid") == [ITEM | {"project": ""}] * 8
+        reader.search([ITEM | {"project": ""}] * 15, "", "orchid") == [ITEM | {"project": ""}] * 15
     )
     with pytest.raises(KeepsError):
         live.replace(encode({"sealed": "bad"}))
