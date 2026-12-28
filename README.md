@@ -20,7 +20,7 @@ Extract the complete folder. Open **Try demo** for fictional data or **Start Cha
 
 ## Capture new preferences during a ChatGPT conversation
 
-Open **Assistants → Connect ChatGPT**, pair your own HTTPS receiver, and authorize it in a supported ChatGPT workspace. Ask ChatGPT to propose new preferences and decisions during that conversation. **Collect proposals** brings short summaries into your private review queue. Daily sync can collect them for you.
+Open **Assistants → Connect ChatGPT**, pair your own HTTPS receiver, and authorize it in a supported ChatGPT workspace. You can ask once per conversation or [opt into automatic proposals across chats](docs/remote.md#automatic-proposals-across-chats). **Collect proposals** brings short summaries into your private review queue. Daily sync can collect them for you.
 
 Each tool invocation sends one summary. The remote tool has submission access only. Keep full web transcripts and attachments via official exports. [Connect from a web chat](docs/remote.md) · [Deploy on a small server](docs/deploy/README.md)
 
