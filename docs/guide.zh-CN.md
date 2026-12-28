@@ -99,12 +99,12 @@ chatkeeps --vault ~/restored-archive open --lang zh
 
 ## 5. 给未来留一份可离线使用的工具
 
-从[版本发布页](https://github.com/runchar/chatkeeps/releases/tag/v0.3.1)保存对应系统的便携包、校验清单和源码。便携包解压后可以直接执行 `demo --check`。选择 Python 恢复环境时，另存 wheel。先核对安装包的 SHA-256。用与恢复环境相同的操作系统、处理器架构及 Python 版本提前下载依赖。
+从[版本发布页](https://github.com/runchar/chatkeeps/releases/tag/v0.4.0)保存对应系统的便携包、校验清单和源码。便携包解压后可以直接执行 `demo --check`。选择 Python 恢复环境时，另存 wheel。先核对安装包的 SHA-256。用与恢复环境相同的操作系统、处理器架构及 Python 版本提前下载依赖。
 
 ```sh
-python3 -m pip download --only-binary=:all: --dest ./wheelhouse ./chatkeeps-0.3.1-py3-none-any.whl
+python3 -m pip download --only-binary=:all: --dest ./wheelhouse ./chatkeeps-0.4.0-py3-none-any.whl
 python3 -m venv ./recovery-env
-./recovery-env/bin/python -m pip install --no-index --find-links ./wheelhouse chatkeeps==0.3.1
+./recovery-env/bin/python -m pip install --no-index --find-links ./wheelhouse chatkeeps==0.4.0
 ./recovery-env/bin/chatkeeps demo --check
 ```
 
