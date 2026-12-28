@@ -136,3 +136,57 @@ def test_view_limits_integrity_and_no_sensitive_fields(tmp_path, vault):
     with pytest.raises(KeepsError):
         live.replace(encode({"sealed": "bad"}))
     assert not live.file.exists()
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "照片与录音分别归档。",
+        "文献表使用 arXiv:2312.00001 的编号格式。",
+        "Supported protocols include SSH.",
+        "检查网络连接是否支持 SSH。",
+        "审计证书、密钥和备份介质的访问权限。",
+    ],
+)
+def test_reviewed_literal_preserves_approved_text(tmp_path, vault, text):
+    from chatkeeps import extract
+
+    # An owner-approved summary can name a protocol or publication. Automatic
+    # capture keeps the more conservative screening rules.
+    assert extract.PRIVATE.search(text) or extract.RISK.search(text)
+    label, live = prepare(vault, tmp_path)
+    row = ITEM | {"text": text}
+    selected = reader.project([row | {"status": "approved", "audiences": [label]}], label)
+    assert selected == [row]
+    with vault.session():
+        cfg = vault.state["relay"]
+        packet = reader.packet(cfg["id"], cfg["reader"]["key"], 1, selected)
+    assert live.replace(packet)["count"] == 1
+    assert live.lookup(ITEM["project"], "") == [row]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "别归档这些照片。",
+        "这部分别归档。",
+        "不要分别归档录音和照片。",
+        "分别归档照片，别保存备注。",
+        "照片与录音分别归档。仅供本人。",
+        "版本编号 1234.56789",
+        "arXiv:2313.00001",
+        "arXiv:2312.00001-32",
+        "arXiv:2312.00001 和 1234.56789",
+        "SSH: demo",
+        "SSH nobody@example.invalid",
+        "Use SSH. Passphrase: example",
+        "SSH。口令是示例",
+        "证书、密钥和备份介质的访问权限。密钥：示例",
+        "证书、密钥和备份介质的访问权限。https://example.org",
+        "归档清单、密钥和密码管理。",
+        "凭据、密钥和示例",
+    ],
+)
+def test_reviewed_literal_still_rejects_private_data(text):
+    with pytest.raises(KeepsError):
+        reader.summary(ITEM | {"text": text})

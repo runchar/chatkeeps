@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import http.client
 import json
+import re
 import secrets
 import ssl
 import time
@@ -72,10 +73,34 @@ def prepare(v, destination):
     return {"recipient": label, "directory": str(folder), "count": 0}
 
 
+# Apply these distinctions only to the already reviewed web view. Discovery
+# and automated proposals still use the full conservative filters.
+_CITATION = re.compile(
+    r"(?i)(?<![A-Za-z0-9_])arxiv: ?[0-9]{2}(?:0[1-9]|1[0-2])\.[0-9]{4,5}"
+    r"(?:v[1-9][0-9]{0,2})?(?![a-z0-9_]|[.\s-]+[0-9])"
+)
+_PROTOCOL = re.compile(r"(?i)(?<!\S)SSH(?=\.(?:\s|$)|[。！？!?])")
+_KEY_CATEGORY = re.compile(
+    r"(?<=[、,])密钥(?=[和与及][\u4e00-\u9fff]{1,16}(?:权限|管理|保护|保管)(?:[\s,。、.;]|$))"
+)
+
+
+def _restricted(value: str) -> bool:
+    # Inspect a working copy only. Keep the original text and all other risk
+    # matches, including any opt-out that precedes a benign expression.
+    normalized = unicodedata.normalize("NFKC", value)
+    wording = re.sub(r"(?<!部)分别(?=归档)", "各自", normalized)
+    if extract.PRIVATE.search(wording):
+        return True
+    for reference in (_CITATION, _PROTOCOL, _KEY_CATEGORY):
+        normalized = reference.sub(" ", normalized)
+    return bool(extract.RISK.search(normalized))
+
+
 def summary(row):
     item = library.fields(row["text"], row["kind"], row["project"])
     for value in (item["text"], item["project"]):
-        if any(test.search(value) for test in (extract.PRIVATE, extract.RISK)):
+        if _restricted(value):
             raise KeepsError("Use short, non-sensitive summaries for ChatGPT.")
     return item
 
