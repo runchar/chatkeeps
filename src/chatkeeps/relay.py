@@ -279,3 +279,85 @@ def collect(v: Vault) -> dict:
             )
 
     return receive(owner, accept)
+
+
+def confirm_device(config: Path, key_file: Path, code: str, scope: str):
+    """Target only the owner's locally configured receiver and exactly the requested scopes."""
+    from urllib.parse import urlencode
+
+    import certifi
+
+    from .common import checked_bytes
+    from .platforms import check_private
+    from .relay_server import receiver
+    from .web_reader import SCOPE as READ
+
+    scopes = scope.split()
+    if (
+        not re.fullmatch(r"[A-F0-9]{4}(?:-[A-F0-9]{4}){3}", code)
+        or not set(scopes).issubset({"offline_access", "chatkeeps.propose", READ})
+        or not set(scopes).intersection({"chatkeeps.propose", READ})
+        or len(set(scopes)) != len(scopes)
+    ):
+        raise KeepsError("Verify the pairing code and exact scopes on your own authorization page.")
+    config = config.expanduser()
+    key_file = key_file.expanduser()
+    check_private(config)
+    check_private(key_file)
+    cfg = receiver(config)
+    location = endpoint(cfg["url"])
+    key = checked_bytes(key_file, 64).strip()
+    if location.scheme != "https" or not re.fullmatch(rb"[a-zA-Z0-9_-]{48}", key):
+        raise KeepsError("Use the owner's HTTPS receiver and paired credential.")
+    expected = cfg["submit_hash"]
+    if READ in scopes:
+        reader = key_file.parent / "reader.json"
+        check_private(reader)
+        try:
+            info = json.loads(checked_bytes(reader, 4096))
+            if info["receiver"] != cfg["id"] or not isinstance(info["consent_hash"], str):
+                raise ValueError
+            expected = info["consent_hash"]
+        except (ValueError, KeyError, TypeError) as exc:
+            raise KeepsError(
+                "Check that both setup directories belong to the same receiver."
+            ) from exc
+    if not secrets.compare_digest(digest(key), expected):
+        raise KeepsError("Use the correct pairing credential for the requested scopes.")
+    connection = http.client.HTTPSConnection(
+        location.hostname,
+        location.port,
+        timeout=15,
+        context=ssl.create_default_context(cafile=certifi.where()),
+    )
+    try:
+        connection.request(
+            "POST",
+            location.path + "/auth/pair",
+            body=urlencode({"scope": " ".join(scopes), "pairing": code}).encode(),
+            headers={
+                "Authorization": "Bearer " + key.decode("ascii"),
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Cache-Control": "no-store",
+            },
+        )
+        reply = connection.getresponse()
+        if (
+            reply.status != 200
+            or reply.getheader("Content-Type", "").split(";")[0] != "application/json"
+            or json.loads(reply.read(1025)) != {"ready": True, "scope": sorted(scopes)}
+        ):
+            raise KeepsError(
+                "Check the device code and permissions, or reconnect to get a fresh code."
+            )
+        return {
+            "ready": True,
+            "scope": sorted(scopes),
+            "next": "Select Finish pairing in the original browser tab.",
+        }
+    except (http.client.HTTPException, OSError, ValueError, RecursionError) as exc:
+        raise KeepsError(
+            "Device confirmation failed. Start again from the ChatGPT connection."
+        ) from exc
+    finally:
+        connection.close()

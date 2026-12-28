@@ -35,3 +35,15 @@ ExecStart=/opt/chatkeeps/bin/chatkeeps relay serve --config ${CREDENTIALS_DIRECT
 3. 在 ChatGPT 中刷新工具并重新授权。`chatkeeps.read` 用于检索，`chatkeeps.propose` 用于提交，`offline_access` 用于续期。在私人插件中加入[自动检索规则](../examples/chatkeeps-web/SKILL.md)。
 4. 打开本机审核页，选择「ChatGPT 网页版」，确认共享。选择「全部本机助手」时，网页端继续保持独立。每次确认、修改或收回网页摘要后，应用按需更新独立副本。网络中断时，旧版可能仍可读。执行 `chatkeeps relay publish` 可立即补发，每日同步也会重试。
 5. 用新项目和独特格式做一次验收。在全新对话中只说明项目名和工作内容，让 ChatGPT 自行查询。核对工具调用和输出格式。工具按相关性触发，手动选择插件也可以检索。收回只影响后续检索，已进入聊天的输出由平台管理。
+
+## Pair from a trusted device
+
+Version 0.3.1 adds device confirmation. Launch the connection from your own ChatGPT settings. Verify the HTTPS host and the requested permissions on the authorization page. Use the code displayed in **that same browser tab**, valid for five minutes. Keep both setup folders private. Enter this command on the owner device, substituting your own paths, the visible pairing code and exactly the scopes shown on the page.
+
+```sh
+chatkeeps relay confirm-device --config ./inbox-setup/receiver.json --key-file ./web-setup/read.ckkey --pairing YOUR-DEVICE-CODE --scope "chatkeeps.propose chatkeeps.read offline_access"
+```
+
+For submission-only access, choose the matching `submit.ckkey` and the submission scopes printed on the page. Select **Finish pairing** in the original tab. The local command sends the matching credential directly to the HTTPS host in the private configuration. The code identifies a pending browser session. Use only a code from a login you initiated. A code received by email, chat or another person could authorize someone else's session. The browser still has to complete the original ChatGPT OAuth flow.
+
+**设备配对**　从自己的 ChatGPT 设置发起连接，核对地址和权限。在本机运行上述命令，填入本人本次授权页显示的编号和权限，再回到同一个浏览器页面点「完成设备授权」。编号有效期五分钟。只送审时使用 `submit.ckkey`，需要读取时使用 `read.ckkey`。长期凭据由本机程序直接交给已配置的 HTTPS 服务器，剪贴板和聊天框只需保留普通文字。只处理本人刚刚发起的连接。

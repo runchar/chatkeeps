@@ -143,6 +143,7 @@ class ChatGPT:
             self.base + "/.well-known/oauth-authorization-server": "GET",
             self.base + "/authorize": "GET",
             self.base + "/consent": "POST",
+            self.base + "/pair": "POST",
             self.base + "/token": "POST",
             self.base + "/revoke": "POST",
         }
@@ -213,7 +214,9 @@ class ChatGPT:
         if len(self.flows) >= MAX_FLOWS:
             raise AuthorizeError("temporarily_unavailable")
         ticket = token()
-        self.flows[fingerprint(ticket)] = (time.time() + 300, token(), params)
+        # A public rendezvous label identifies this browser flow. It grants no authority.
+        tag = "-".join(secrets.token_hex(2).upper() for _ in range(4))
+        self.flows[fingerprint(ticket)] = (time.time() + 300, token(), params, tag, False)
         # The handler converts this intermediate redirect into a same-origin form.
         return self.issuer + "/consent?ticket=" + ticket
 
@@ -235,17 +238,49 @@ class ChatGPT:
         if not target.startswith(prefix):
             return invalid()
         ticket = target.removeprefix(prefix)
-        csrf = self.flows[fingerprint(ticket)][1]
+        _, csrf, selection, tag, _ = self.flows[fingerprint(ticket)]
         # A browser sends Origin: null for a form under no-referrer. Preserve
         # the HTTPS origin for the CSRF check without exposing query parameters.
         response = HTMLResponse(
-            consent_form(self.base, csrf, self.flows[fingerprint(ticket)][2].scopes or [SCOPE]),
+            consent_form(self.base, csrf, selection.scopes or [SCOPE], tag),
             headers=SECURITY | {"Referrer-Policy": "strict-origin"},
         )
         response.set_cookie(
             COOKIE, ticket, max_age=300, httponly=True, secure=True, samesite="lax", path="/"
         )
         return response
+
+    def pair(self, request, fields):
+        # A local owner can authenticate from the trusted device without putting the
+        # credential on a clipboard. Do not accept cross-origin browser POSTs here.
+        if (
+            "origin" in request.headers
+            or set(fields) != {"pairing", "scope"}
+            or len(request.headers.getlist("authorization")) != 1
+        ):
+            return invalid("access_denied", 403)
+        header = request.headers["authorization"]
+        value = re.fullmatch(r"Bearer ([a-zA-Z0-9_-]{48})", header)
+        scopes = fields["scope"].split()
+        reading = READ in scopes
+        if not value or (reading and not self.reader):
+            return invalid("access_denied", 403)
+        expected = self.reader.consent_hash if reading else self.submit_hash
+        if not secrets.compare_digest(fingerprint(value.group(1)), expected):
+            return invalid("access_denied", 403)
+        match = [
+            (ticket, f)
+            for ticket, f in self.flows.items()
+            if f[3] == fields["pairing"] and f[0] > time.time() and not f[4]
+        ]
+        if len(match) != 1:
+            return invalid("access_denied", 403)
+        ticket, entry = match[0]
+        approved = entry[2].scopes or [SCOPE]
+        if sorted(scopes) != sorted(approved):
+            return invalid("access_denied", 403)
+        self.flows[ticket] = (*entry[:4], True)
+        return JSONResponse({"ready": True, "scope": sorted(approved)}, headers=SECURITY)
 
     async def consent(self, request, fields):
         if request.headers.getlist("origin") != [self.origin]:
@@ -258,13 +293,18 @@ class ChatGPT:
             or not secrets.compare_digest(flow[1].encode(), fields.get("csrf", "").encode())
         ):
             return invalid("access_denied", 403)
+        device = fields.get("choice") == "paired"
+        if device and not flow[4]:
+            return invalid("access_denied", 403)
         self.flows.pop(key)
         params = flow[2]
         result = {"state": params.state, "iss": self.issuer}
-        if fields.get("choice") == "allow":
+        if device or fields.get("choice") == "allow":
             reading = READ in (params.scopes or [])
             expected = self.reader.consent_hash if reading else self.submit_hash
-            if not secrets.compare_digest(fingerprint(fields.get("key", "").strip()), expected):
+            if not device and not secrets.compare_digest(
+                fingerprint(fields.get("key", "").strip()), expected
+            ):
                 return HTMLResponse(
                     "<h1>ChatKeeps</h1><p>Check the requested connection key and reconnect from ChatGPT.</p>"
                     "<p>请核对本次授权所需的口令，然后回到 ChatGPT 重新连接。</p>",
@@ -415,6 +455,8 @@ class ChatGPT:
         fields = await request.form()
         if len(fields.multi_items()) != len(fields):
             return invalid()
+        if path.endswith("/pair"):
+            return self.pair(request, fields)
         if path.endswith("/consent"):
             return await self.consent(request, fields)
         if fields.get("client_id") != CLIENT:
@@ -441,7 +483,7 @@ class ChatGPT:
         return await TokenHandler(self, self.authenticator).handle(request)
 
 
-def consent_form(base, csrf, scopes=None):
+def consent_form(base, csrf, scopes=None, tag=""):
     scopes = scopes or [SCOPE]
     if READ in scopes:
         heading = "读取已批准的摘要" + ("并提交候选" if SCOPE in scopes else "")
@@ -460,7 +502,8 @@ def consent_form(base, csrf, scopes=None):
     if "offline_access" in scopes:
         zh += "允许自动续期。"
 
-    # Both template arguments are generated or constrained to simple path characters.
+    # Scope labels are from a fixed allowlist, the pairing tag is random hex.
+    permissions = " ".join(s for s in [SCOPE, READ, "offline_access"] if s in scopes)
     return f"""<!doctype html><html lang="en"><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>ChatKeeps</title>
 <style>body{{background:#f6f5ee;color:#193832;font:16px/1.55 system-ui;margin:5vh auto;padding:1rem;max-width:30rem}}
@@ -473,7 +516,15 @@ button+button{{background:white;color:#154e45;margin:8px 0}}small{{display:block
 <p lang="zh">{zh}</p>
 <form action="{base}/consent" method="post" autocomplete="off">
 <input type="hidden" name="csrf" value="{csrf}">
-<label>{label}<small>{filename}</small>
+<section style="background:#f1f6f0;border-radius:12px;padding:14px 16px;margin-bottom:16px">
+<b>设备配对 · Device pairing</b>
+<small>只在本人设备上核对这个编号。五分钟内有效。</small>
+<p><code style="font:600 1.14rem monospace;letter-spacing:.04em" id="pairing">{tag}</code></p>
+<small>{permissions}</small>
+<p>在本机确认编号和权限，再点下方按钮。<br>Verify this code on your device first.</p>
+<button name="choice" value="paired" formnovalidate>完成设备授权 · Finish pairing</button>
+</section>
+<label>{label}<small>备用方式 · {filename}</small>
 <input required type="password" pattern="[a-zA-Z0-9_\\-]{{48}}" name="key" autocomplete="off"></label>
 <button name="choice" value="allow">Connect · 授权</button>
 <button name="choice" value="cancel" formnovalidate>Cancel · 取消</button>

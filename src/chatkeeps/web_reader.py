@@ -75,7 +75,7 @@ def prepare(v, destination):
 def summary(row):
     item = library.fields(row["text"], row["kind"], row["project"])
     for value in (item["text"], item["project"]):
-        if any(test.search(value) for test in (extract.PRIVATE, extract.RISK, extract.QUOTED)):
+        if any(test.search(value) for test in (extract.PRIVATE, extract.RISK)):
             raise KeepsError("Use short, non-sensitive summaries for ChatGPT.")
     return item
 

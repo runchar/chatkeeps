@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "chatkeeps"
-version = "0.3.0"
+version = "0.3.1"
 description = "Keep your AI conversations in a private archive. Share only memories you approve."
 readme = "README.md"
 requires-python = ">=3.11"

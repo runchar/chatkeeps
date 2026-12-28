@@ -213,6 +213,23 @@ def parser():
     operations.add_parser(
         "publish", help="Send the current approved web view, including withdrawals"
     )
+    pairing = operations.add_parser(
+        "confirm-device",
+        help="Confirm the pairing code displayed in your own ChatGPT authorization page",
+    )
+    pairing.add_argument("--config", type=Path, required=True, help="Your local receiver.json")
+    pairing.add_argument(
+        "--key-file",
+        type=Path,
+        required=True,
+        help="Use submit.ckkey for submission or read.ckkey for read access",
+    )
+    pairing.add_argument(
+        "--pairing", required=True, help="Public code shown on your own authorization page"
+    )
+    pairing.add_argument(
+        "--scope", required=True, help="Exact space-separated scopes shown on that page"
+    )
     bundle = operations.add_parser("plugin", help="Build a private plugin ZIP for your endpoint")
     bundle.add_argument("--out", required=True, type=Path)
     mode = bundle.add_mutually_exclusive_group()
@@ -277,6 +294,8 @@ def classifier(args):
 def run(args):
     action = args.action
     args.vault = args.vault.expanduser().absolute()
+    if action == "relay" and args.operation == "confirm-device":
+        return relay.confirm_device(args.config, args.key_file, args.pairing, args.scope)
     if action == "relay" and args.operation == "serve":
         from .relay_server import serve as serve_relay
 

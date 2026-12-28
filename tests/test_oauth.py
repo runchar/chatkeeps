@@ -485,3 +485,145 @@ def test_per_tool_read_consent_and_projection(tmp_path, monkeypatch):
                 assert json.loads(empty.content[0].text)["count"] == 0
 
     asyncio.run(run())
+
+
+@pytest.mark.parametrize("reading", [False, True])
+def test_device_pairing_binds_browser_credential_and_scopes(tmp_path, monkeypatch, reading):
+    from chatkeeps import web_reader as web
+
+    owner, config, submit = relay.pair(MCP, "Device")
+    _, reader, key = web.pairing(owner["id"])
+    p = tmp_path / "receiver.json"
+    q = tmp_path / "reader.json"
+    p.write_bytes(encode(config))
+    q.write_bytes(encode(reader))
+
+    async def fetch():
+        return DOC
+
+    monkeypatch.setattr(oauth, "client_document", fetch)
+    app = relay_server.application(p, tmp_path / "queue", chatgpt_oauth=True, reader_config=q)
+
+    async def run():
+        async with (
+            app.app.router.lifespan_context(app.app),
+            httpx.AsyncClient(
+                base_url=HOST, transport=httpx.ASGITransport(app=app), follow_redirects=False
+            ) as client,
+        ):
+            verifier, params = begin()
+            if reading:
+                params["scope"] += " chatkeeps.read"
+            consent = await client.get(ISSUER + "/authorize", params=params)
+            assert consent.status_code == 200
+            page = consent.text
+            label = re.search(r'id="pairing">([0-9A-F-]+)<', page)[1]
+            csrf = re.search(r'name="csrf" value="([a-zA-Z0-9_-]+)"', page)[1]
+            request = dict(choice="paired", csrf=csrf)
+            assert (
+                await client.post(ISSUER + "/consent", headers={"Origin": HOST}, data=request)
+            ).status_code == 403
+            pair = dict(pairing=label, scope=params["scope"])
+            good = bearer(key if reading else submit)
+            wrong = bearer(submit if reading else key)
+            for auth, change in [
+                (wrong, {}),
+                (good | {"Origin": HOST}, {}),
+                (good, {"scope": "chatkeeps.read"}),
+                (good, {"pairing": "0000"}),
+            ]:
+                assert (
+                    await client.post(ISSUER + "/pair", headers=auth, data=pair | change)
+                ).status_code == 403
+            check = await client.post(ISSUER + "/pair", headers=good, data=pair)
+            assert check.status_code == 200
+            assert check.json() == {"ready": True, "scope": sorted(params["scope"].split())}
+            assert (await client.post(ISSUER + "/pair", headers=good, data=pair)).status_code == 403
+            async with httpx.AsyncClient(
+                base_url=HOST, transport=httpx.ASGITransport(app=app)
+            ) as foreign:
+                assert (
+                    await foreign.post(ISSUER + "/consent", headers={"Origin": HOST}, data=request)
+                ).status_code == 403
+            ok = await client.post(ISSUER + "/consent", headers={"Origin": HOST}, data=request)
+            assert ok.status_code == 303
+            callback = parse_qs(urlsplit(ok.headers["Location"]).query)
+            exchange = {
+                "resource": MCP,
+                "client_id": CLIENT,
+                "redirect_uri": oauth.CALLBACK,
+                "grant_type": "authorization_code",
+                "code": callback["code"][0],
+                "code_verifier": verifier,
+            }
+            grant = await client.post(ISSUER + "/token", data=exchange)
+            assert grant.status_code == 200
+            assert set(grant.json()["scope"].split()) == set(params["scope"].split())
+            assert (
+                await client.post(ISSUER + "/consent", headers={"Origin": HOST}, data=request)
+            ).status_code == 403
+            assert all(
+                secret not in page
+                for secret in [submit, key, owner["collect_token"], reader["key"]]
+            )
+
+    asyncio.run(run())
+
+
+def test_pair_cli_uses_only_pinned_setup(monkeypatch, tmp_path):
+    from chatkeeps import web_reader as web
+    from chatkeeps.common import output_file
+
+    owner, cfg, submit = relay.pair(MCP, "Web")
+    _, reader, read = web.pairing(owner["id"])
+    config = tmp_path / "receiver.json"
+    key = tmp_path / "submit.ckkey"
+    alt = tmp_path / "read.ckkey"
+    for path, raw in [
+        (config, encode(cfg)),
+        (tmp_path / "reader.json", encode(reader)),
+        (key, submit.encode()),
+        (alt, read.encode()),
+    ]:
+        output_file(path, raw)
+    code = "0123-4567-89AB-CDEF"
+
+    class Secure:
+        status = 200
+
+        def __init__(self, hostname, port, timeout, context):
+            assert hostname == "example.org" and context.check_hostname
+
+        def request(self, method, path, body, headers):
+            assert method == "POST" and path == "/chatkeeps/mcp/auth/pair"
+            form = parse_qs(body.decode())
+            assert form["pairing"] == [code]
+            self.scopes = sorted(form["scope"][0].split())
+            expected = read if web.SCOPE in self.scopes else submit
+            assert headers["Authorization"] == "Bearer " + expected and expected not in str(form)
+
+        def getresponse(self):
+            return self
+
+        def getheader(self, name, default):
+            return "application/json"
+
+        def read(self, n):
+            return encode({"ready": True, "scope": self.scopes})
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(relay.http.client, "HTTPSConnection", Secure)
+    assert relay.confirm_device(config, key, code, "chatkeeps.propose")["ready"]
+    assert relay.confirm_device(
+        config, alt, code, "chatkeeps.read chatkeeps.propose offline_access"
+    )["ready"]
+    for credential, scope in [
+        (key, "chatkeeps.read"),
+        (alt, "chatkeeps.propose"),
+        (alt, "offline_access"),
+        (key, "chatkeeps.admin"),
+    ]:
+        with pytest.raises(KeepsError):
+            relay.confirm_device(config, credential, code, scope)
